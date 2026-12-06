@@ -1,0 +1,85 @@
+[metadata]
+format.version = "1.1"
+
+[versions]
+bytebase = "0.4.8"
+commons-provider = "2.0.0-alpha.11"
+devkit = "0.1.0"
+dokka = "2.3.0"
+jgrapht = "1.5.3"
+kotlin = "2.4.21"
+ksp = "2.3.14"
+kotlinx-coroutines = "1.11.0"
+ktor = "3.6.1"
+paper = "26.3.build.+"
+xenondevs-commons = "1.38"
+
+[libraries]
+asm = { module = "org.ow2.asm:asm", version = "9.11.1" }
+adventure-key = { group = "net.kyori", name = "adventure-key", version = "5.2.0" }
+awssdk-s3 = { group = "software.amazon.awssdk", name = "s3", version = "2.59.7" }
+bstats = { group = "xyz.xenondevs.bstats", name = "bstats-bukkit", version = "3.0.1" }
+bytebase = { group = "xyz.xenondevs.bytebase", name = "ByteBase", version.ref = "bytebase" }
+bytebase-runtime = { group = "xyz.xenondevs.bytebase", name = "ByteBase-Runtime", version.ref = "bytebase" }
+caffeine = { group = "com.github.ben-manes.caffeine", name = "caffeine", version = "3.3.1" }
+commons-collections = { group = "xyz.xenondevs.commons", name = "commons-collections", version.ref = "xenondevs-commons" }
+commons-gson = { group = "xyz.xenondevs.commons", name = "commons-gson", version.ref = "xenondevs-commons" }
+commons-guava = { group = "xyz.xenondevs.commons", name = "commons-guava", version.ref = "xenondevs-commons" }
+commons-math = { group = "xyz.xenondevs.commons", name = "commons-math", version.ref = "xenondevs-commons" }
+commons-provider = { group = "xyz.xenondevs.commons", name = "commons-provider", version.ref = "commons-provider" }
+commons-provider-dsl = { group = "xyz.xenondevs.commons", name = "commons-provider-dsl", version.ref = "commons-provider" }
+commons-reflection = { group = "xyz.xenondevs.commons", name = "commons-reflection", version.ref = "xenondevs-commons" }
+commons-version = { group = "xyz.xenondevs.commons", name = "commons-version", version.ref = "xenondevs-commons" }
+cosmicBinaryFormat = { group = "xyz.xenondevs.cbf", name = "cosmic-binary-format", version = "1.0.0-alpha.6" }
+dokka-base = { module = "org.jetbrains.dokka:dokka-base", version.ref = "dokka" }
+dokka-core = { module = "org.jetbrains.dokka:dokka-core", version.ref = "dokka" }
+dokka-plugin = { module = "org.jetbrains.dokka:dokka-gradle-plugin", version.ref = "dokka" }
+fuzzywuzzy = { group = "me.xdrop", name = "fuzzywuzzy", version = "1.4.0" }
+invui-kotlin = { group = "xyz.xenondevs.invui", name = "invui-kotlin", version = "2.5.2" }
+jgrapht-core = { group = "org.jgrapht", name = "jgrapht-core", version.ref = "jgrapht" }
+jgrapht-io = { group = "org.jgrapht", name = "jgrapht-io", version.ref = "jgrapht" }
+jimfs = { group = "com.google.jimfs", name = "jimfs", version = "1.3.2" }
+joml-primitives = { group = "org.joml", name = "joml-primitives", version = "1.10.0" }
+junit-bom = { module = "org.junit:junit-bom", version = "6.1.3" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platformLauncher = { module = "org.junit.platform:junit-platform-launcher" }
+kotlinpoet-ksp = { group = "com.squareup", name = "kotlinpoet-ksp", version = "2.4.0" }
+kotlin-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
+kotlin-reflect = { group = "org.jetbrains.kotlin", name = "kotlin-reflect", version.ref = "kotlin" }
+kotlin-stdlib = { group = "org.jetbrains.kotlin", name = "kotlin-stdlib", version.ref = "kotlin" }
+kotlin-test-junit = { group = "org.jetbrains.kotlin", name = "kotlin-test-junit", version.ref = "kotlin" }
+kotlinx-coroutines-core-jvm = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core-jvm", version.ref = "kotlinx-coroutines" }
+kotlinx-coroutines-debug = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-debug", version.ref = "kotlinx-coroutines" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version = "1.12.0" }
+ksp-api = { group = "com.google.devtools.ksp", name = "symbol-processing-api", version.ref = "ksp" }
+ktor-client-cio-jvm = { group = "io.ktor", name = "ktor-client-cio-jvm", version.ref = "ktor" }
+ktor-client-content-negotiation = { group = "io.ktor", name = "ktor-client-content-negotiation", version.ref = "ktor" }
+ktor-client-core-jvm = { group = "io.ktor", name = "ktor-client-core-jvm", version.ref = "ktor" }
+ktor-serialization-gson-jvm = { group = "io.ktor", name = "ktor-serialization-gson-jvm", version.ref = "ktor" }
+ktor-server-cio-jvm = { group = "io.ktor", name = "ktor-server-cio-jvm", version.ref = "ktor" }
+ktor-server-core-jvm = { group = "io.ktor", name = "ktor-server-core-jvm", version.ref = "ktor" }
+lz4 = { group = "at.yawk.lz4", name = "lz4-java", version = "1.14.1" }
+minecraft-asset-downloader = { group = "xyz.xenondevs", name = "minecraft-asset-downloader", version = "1.6" }
+mockbukkit = { module = "org.mockbukkit.mockbukkit:mockbukkit-v26.3", version = "4.123.0" }
+mockk = { group = "io.mockk", name = "mockk", version = "1.14.12" }
+paper-api = { group = "io.papermc.paper", name = "paper-api", version.ref = "paper" }
+slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version = "2.0.20" }
+snakeyaml-engine = { group = "org.snakeyaml", name = "snakeyaml-engine", version = "3.2" }
+tessera = { group = "xyz.xenondevs.tessera", name = "tessera", version = "0.1.3" }
+zstd = { group = "com.github.luben", name = "zstd-jni", version = "1.5.7-28" }
+
+[bundles]
+cbf = ["cosmicBinaryFormat"]
+jgrapht = ["jgrapht-core", "jgrapht-io"]
+kotlin = ["kotlin-stdlib", "kotlin-reflect", "kotlinx-coroutines-core-jvm", "kotlinx-coroutines-debug"]
+ktor = ["ktor-server-core-jvm", "ktor-server-cio-jvm", "ktor-client-core-jvm", "ktor-client-cio-jvm", "ktor-client-content-negotiation", "ktor-serialization-gson-jvm"]
+minecraft-assets = ["minecraft-asset-downloader", "tessera"]
+xenondevs-commons = ["commons-collections", "commons-gson", "commons-guava", "commons-math", "commons-provider", "commons-reflection", "commons-version"]
+
+[plugins]
+kotlinx-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+pluginPublish = { id = "xyz.xenondevs.publish.plugin-publish", version = "1.0.4" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+devkit-compilerPlugin = { id = "org.jetbrains.kotlin.compiler.plugin.devkit.compiler-plugin", version.ref = "devkit" }
+devkit-gradlePlugin = { id = "org.jetbrains.kotlin.compiler.plugin.devkit.gradle-plugin", version.ref = "devkit" }
+devkit-functionalTestPublishing = { id = "org.jetbrains.kotlin.compiler.plugin.devkit.functional-test-publishing", version.ref = "devkit" }

@@ -1,0 +1,98 @@
+package xyz.xenondevs.nova.world.block.tileentity.network.task
+
+import jdk.jfr.Category
+import jdk.jfr.Event
+import jdk.jfr.Label
+import jdk.jfr.Name
+import org.bukkit.block.BlockFace
+import xyz.xenondevs.nova.registry.NovaRegistries
+import xyz.xenondevs.nova.world.block.tileentity.network.node.NetworkBridge
+import xyz.xenondevs.nova.world.block.tileentity.network.node.NetworkEndPoint
+import xyz.xenondevs.nova.world.block.tileentity.network.type.NetworkType
+import xyz.xenondevs.nova.world.block.tileentity.vanilla.VanillaTileEntity
+import xyz.xenondevs.nova.world.format.NetworkState
+import xyz.xenondevs.nova.world.format.chunk.NetworkEndPointData
+
+internal class AddEndPointTask(
+    state: NetworkState,
+    node: NetworkEndPoint,
+    updateNodes: Boolean
+) : AddNodeTask<NetworkEndPoint>(state, node, updateNodes) {
+    
+    //<editor-fold desc="jfr event", defaultstate="collapsed">
+    @Suppress("unused")
+    @Name("xyz.xenondevs.AddEndPoint")
+    @Label("Add EndPoint")
+    @Category("Nova", "TileEntity Network")
+    private class AddEndPointTaskEvent : Event() {
+        
+        @Label("Position")
+        var pos: String = ""
+        
+    }
+    
+    override val event: Event
+        get() = AddEndPointTaskEvent()
+    
+    override fun populateEvent(event: Event) {
+        (event as AddEndPointTaskEvent).pos = node.block.toString()
+    }
+    //</editor-fold>
+    
+    override suspend fun add() {
+        state.setEndPointData(
+            node.block,
+            NetworkEndPointData(node.owner)
+        )
+        
+        for (networkType in NovaRegistries.NETWORK_TYPE.entrySet.get()) {
+            val allowedFaces = state.getAllowedFaces(node, networkType) and protectionResult
+            if (allowedFaces.isEmpty())
+                continue
+            
+            state.forEachNearbyNode(node.block, allowedFaces) { face, neighborNode ->
+                // do not allow networks between two vanilla tile entities
+                if (node is VanillaTileEntity && neighborNode is VanillaTileEntity)
+                    return@forEachNearbyNode
+                
+                val success = when (neighborNode) {
+                    is NetworkBridge -> tryConnectToBridge(neighborNode, networkType, face)
+                    is NetworkEndPoint -> tryConnectToEndPoint(neighborNode, networkType, face)
+                }
+                
+                if (success) {
+                    nodesToUpdate += neighborNode
+                }
+            }
+        }
+    }
+    
+    private suspend fun tryConnectToBridge(
+        bridge: NetworkBridge,
+        networkType: NetworkType<*>, face: BlockFace
+    ): Boolean {
+        if (face.oppositeFace in state.getAllowedFaces(bridge, networkType)) {
+            state.connectEndPointToBridge(node, bridge, networkType, face)
+            return true
+        }
+        
+        return false
+    }
+    
+    private suspend fun tryConnectToEndPoint(
+        endPoint: NetworkEndPoint,
+        networkType: NetworkType<*>, face: BlockFace
+    ): Boolean {
+        if (face.oppositeFace in state.getAllowedFaces(endPoint, networkType)) {
+            state.connectEndPointToEndPoint(node, endPoint, networkType, face)
+            return true
+        }
+        
+        return false
+    }
+    
+    override fun toString(): String {
+        return "AddEndPointTask(endPoint=$node)"
+    }
+    
+}

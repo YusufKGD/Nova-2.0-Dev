@@ -1,0 +1,120 @@
+accessWidener v2 named
+
+accessible class net/minecraft/world/level/chunk/PalettedContainer$Data
+accessible field net/minecraft/world/level/chunk/PalettedContainer data Lnet/minecraft/world/level/chunk/PalettedContainer$Data;
+accessible field net/minecraft/core/IdMapper tToId Lit/unimi/dsi/fastutil/objects/Reference2IntMap;
+accessible method net/minecraft/world/item/component/BundleContents <init> (Ljava/util/List;Lorg/apache/commons/lang3/math/Fraction;I)V
+transitive-accessible method net/minecraft/network/protocol/game/ServerboundInteractPacket <init> (IZLnet/minecraft/network/protocol/game/ServerboundInteractPacket$Action;)V
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket entityId I
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket action Lnet/minecraft/network/protocol/game/ServerboundInteractPacket$Action;
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket ATTACK_ACTION Lnet/minecraft/network/protocol/game/ServerboundInteractPacket$Action;
+transitive-accessible class net/minecraft/network/protocol/game/ServerboundInteractPacket$Action
+transitive-accessible class net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAction
+transitive-accessible method net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAction <init> (Lnet/minecraft/world/InteractionHand;)V
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAction hand Lnet/minecraft/world/InteractionHand;
+transitive-accessible class net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAtLocationAction
+transitive-accessible method net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAtLocationAction <init> (Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/phys/Vec3;)V
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAtLocationAction hand Lnet/minecraft/world/InteractionHand;
+transitive-accessible field net/minecraft/network/protocol/game/ServerboundInteractPacket$InteractionAtLocationAction location Lnet/minecraft/world/phys/Vec3;
+transitive-accessible class net/minecraft/network/protocol/game/ServerboundInteractPacket$ActionType
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$Operation
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation
+accessible method net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation <init> (Lnet/minecraft/network/RegistryFriendlyByteBuf;)V
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation name Lnet/minecraft/network/chat/Component;
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation progress F
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation color Lnet/minecraft/world/BossEvent$BossBarColor;
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation overlay Lnet/minecraft/world/BossEvent$BossBarOverlay;
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation darkenScreen Z
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation playMusic Z
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$AddOperation createWorldFog Z
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket REMOVE_OPERATION Lnet/minecraft/network/protocol/game/ClientboundBossEventPacket$Operation;
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateProgressOperation
+accessible method net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateProgressOperation <init> (F)V
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateNameOperation
+accessible method net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateNameOperation <init> (Lnet/minecraft/network/chat/Component;)V
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateStyleOperation
+accessible method net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateStyleOperation <init> (Lnet/minecraft/world/BossEvent$BossBarColor;Lnet/minecraft/world/BossEvent$BossBarOverlay;)V
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateStyleOperation color Lnet/minecraft/world/BossEvent$BossBarColor;
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdateStyleOperation overlay Lnet/minecraft/world/BossEvent$BossBarOverlay;
+accessible class net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdatePropertiesOperation
+accessible method net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdatePropertiesOperation <init> (ZZZ)V
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdatePropertiesOperation darkenScreen Z
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdatePropertiesOperation playMusic Z
+accessible field net/minecraft/network/protocol/game/ClientboundBossEventPacket$UpdatePropertiesOperation createWorldFog Z
+accessible field net/minecraft/world/level/chunk/ChunkAccess sections [Lnet/minecraft/world/level/chunk/LevelChunkSection;
+accessible class net/minecraft/world/entity/npc/villager/VillagerTrades$DyedArmorForEmeralds
+accessible class io/papermc/paper/plugin/manager/PaperPluginInstanceManager
+accessible class ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask$ChunkDataLoadTask
+accessible class ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/ChunkLoadTask$ReadChunk
+accessible field ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/GenericDataLoadTask world Lnet/minecraft/server/level/ServerLevel;
+accessible field ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/GenericDataLoadTask chunkX I
+accessible field ca/spottedleaf/moonrise/patches/chunk_system/scheduling/task/GenericDataLoadTask chunkZ I
+accessible method net/minecraft/world/item/BlockItem placeBlock (Lnet/minecraft/world/item/context/BlockPlaceContext;Lnet/minecraft/world/level/block/state/BlockState;)Z
+accessible method net/minecraft/world/level/block/FireBlock setFlammable (Lnet/minecraft/world/level/block/Block;II)V
+accessible class net/minecraft/resources/RegistryDataLoader$LoadingFunction
+accessible class net/minecraft/resources/RegistryDataLoader$Loader
+accessible field net/minecraft/world/level/levelgen/structure/templatesystem/ProcessorRule inputPredicate Lnet/minecraft/world/level/levelgen/structure/templatesystem/RuleTest;
+accessible field net/minecraft/world/level/levelgen/structure/templatesystem/ProcessorRule locPredicate Lnet/minecraft/world/level/levelgen/structure/templatesystem/RuleTest;
+accessible field net/minecraft/world/level/levelgen/structure/templatesystem/ProcessorRule posPredicate Lnet/minecraft/world/level/levelgen/structure/templatesystem/PosRuleTest;
+accessible method net/minecraft/world/level/biome/BiomeGenerationSettings <init> (Lnet/minecraft/core/HolderSet;Ljava/util/List;)V
+accessible field net/minecraft/world/level/biome/Biome generationSettings Lnet/minecraft/world/level/biome/BiomeGenerationSettings;
+mutable field net/minecraft/world/level/biome/Biome generationSettings Lnet/minecraft/world/level/biome/BiomeGenerationSettings;
+accessible method net/minecraft/world/level/biome/Biome$ClimateSettings <init> (ZFLnet/minecraft/world/level/biome/TemperatureModifier;F)V
+accessible method net/minecraft/core/Holder$Reference bindValue (Ljava/lang/Object;)V
+accessible field org/bukkit/event/inventory/PrepareItemCraftEvent matrix Lorg/bukkit/inventory/CraftingInventory;
+mutable field org/bukkit/event/inventory/PrepareItemCraftEvent matrix Lorg/bukkit/inventory/CraftingInventory;
+accessible field net/minecraft/world/level/block/Block defaultBlockState Lnet/minecraft/world/level/block/state/BlockState;
+accessible class net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData$BlockEntityInfo
+accessible field net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData$BlockEntityInfo packedXZ I
+accessible field net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData$BlockEntityInfo y I
+accessible field net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData$BlockEntityInfo type Lnet/minecraft/world/level/block/entity/BlockEntityType;
+accessible field net/minecraft/network/protocol/game/ClientboundLevelChunkPacketData$BlockEntityInfo tag Lnet/minecraft/nbt/CompoundTag;
+accessible field net/minecraft/world/entity/Entity ENTITY_COUNTER Ljava/util/concurrent/atomic/AtomicInteger;
+accessible field net/minecraft/server/ServerAdvancementManager tree Lnet/minecraft/advancements/AdvancementTree;
+accessible method net/minecraft/world/item/CrossbowItem getChargingSounds (Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/CrossbowItem$ChargingSounds;
+accessible method net/minecraft/world/item/CrossbowItem tryLoadProjectiles (Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Z)Z
+accessible method net/minecraft/world/item/CrossbowItem getShootingPower (Lnet/minecraft/world/item/component/ChargedProjectiles;)F
+accessible method net/minecraft/world/item/ProjectileWeaponItem draw (Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;)Ljava/util/List;
+accessible method net/minecraft/world/item/ProjectileWeaponItem shoot (Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/InteractionHand;Lnet/minecraft/world/item/ItemStack;Ljava/util/List;FFZLnet/minecraft/world/entity/LivingEntity;F)V
+accessible method net/minecraft/world/level/levelgen/placement/FixedPlacement <init> (Ljava/util/List;)V
+accessible method net/minecraft/world/item/trading/MerchantOffer <init> (Lnet/minecraft/world/item/trading/ItemCost;Ljava/util/Optional;Lnet/minecraft/world/item/ItemStack;IIZIIFIZ)V
+accessible method net/minecraft/world/item/ItemStack applyAfterUseComponentSideEffects (Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;
+accessible class net/minecraft/server/network/ServerGamePacketListenerImpl$EntityInteraction
+accessible field net/minecraft/resources/RegistryLoadTask registry Lnet/minecraft/core/WritableRegistry;
+accessible class net/minecraft/resources/RegistryLoadTask$PendingRegistration
+accessible method net/minecraft/resources/RegistryLoadTask$PendingRegistration <init> (Lnet/minecraft/resources/ResourceKey;Lcom/mojang/datafixers/util/Either;Lnet/minecraft/core/RegistrationInfo;)V
+accessible class io/papermc/paper/world/migration/WorldMigrationSupport
+accessible field io/papermc/paper/world/migration/WorldMigrationSupport DIMENSION_DIRECTORIES Ljava/util/List;
+accessible method net/minecraft/tags/TagNetworkSerialization$NetworkPayload <init> (Ljava/util/Map;)V
+accessible field net/minecraft/commands/arguments/ResourceArgument registryKey Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/commands/arguments/ResourceKeyArgument registryKey Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/commands/arguments/ResourceOrTagArgument registryKey Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/commands/arguments/ResourceOrTagKeyArgument registryKey Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/commands/arguments/ResourceSelectorArgument registryKey Lnet/minecraft/resources/ResourceKey;
+accessible field net/minecraft/commands/Commands COMMAND_NODE_INSPECTOR Lnet/minecraft/network/protocol/game/ClientboundCommandsPacket$NodeInspector;
+extendable method net/minecraft/world/item/Item getCraftingRemainder ()Lnet/minecraft/world/item/ItemStackTemplate;
+accessible field org/bukkit/craftbukkit/block/CraftBlockState block Lnet/minecraft/world/level/block/state/BlockState;
+accessible field net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase lightEmission I
+mutable field net/minecraft/world/level/block/state/BlockBehaviour$BlockStateBase lightEmission I
+accessible field net/minecraft/world/entity/EntityTypes OP_ONLY_CUSTOM_DATA Ljava/util/Set;
+accessible field net/minecraft/server/level/ServerPlayerGameMode isDestroyingBlock Z
+accessible field net/minecraft/server/level/ServerPlayerGameMode destroyPos Lnet/minecraft/core/BlockPos;
+accessible field net/minecraft/server/level/ServerPlayerGameMode destroyProgressStart I
+accessible field net/minecraft/server/level/ServerPlayerGameMode gameTicks I
+accessible method net/minecraft/server/level/ServerPlayerGameMode abortDestroyBlock (Lnet/minecraft/core/BlockPos;I)V
+accessible field net/minecraft/server/level/ServerEntity updateInterval Lnet/minecraft/world/entity/UpdateInterval;
+mutable field net/minecraft/server/level/ServerEntity updateInterval Lnet/minecraft/world/entity/UpdateInterval;
+accessible field net/minecraft/world/entity/Display DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_TRANSFORMATION_INTERPOLATION_DURATION_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_TRANSLATION_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_SCALE_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_LEFT_ROTATION_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_RIGHT_ROTATION_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_BILLBOARD_RENDER_CONSTRAINTS_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display DATA_VIEW_RANGE_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display$ItemDisplay DATA_ITEM_STACK_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/entity/Display$ItemDisplay DATA_ITEM_DISPLAY_ID Lnet/minecraft/network/syncher/EntityDataAccessor;
+accessible field net/minecraft/world/level/block/FenceGateBlock type Lnet/minecraft/world/level/block/state/properties/WoodType;
+accessible field net/minecraft/world/level/block/ButtonBlock type Lnet/minecraft/world/level/block/state/properties/BlockSetType;
+accessible field net/minecraft/world/level/block/TrapDoorBlock type Lnet/minecraft/world/level/block/state/properties/BlockSetType;
+

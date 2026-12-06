@@ -1,0 +1,144 @@
+package xyz.xenondevs.nova.world.block.logic.sound
+
+import net.minecraft.core.Holder
+import net.minecraft.network.protocol.game.ClientboundSoundPacket
+import net.minecraft.resources.Identifier
+import net.minecraft.sounds.SoundEvent
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.ButtonBlock
+import net.minecraft.world.level.block.DoorBlock
+import net.minecraft.world.level.block.FenceGateBlock
+import net.minecraft.world.level.block.TrapDoorBlock
+import org.bukkit.Sound
+import org.bukkit.craftbukkit.CraftSound
+import org.bukkit.event.Listener
+import xyz.xenondevs.nova.initialize.InternalInit
+import xyz.xenondevs.nova.network.event.PacketHandler
+import xyz.xenondevs.nova.network.event.PacketListener
+import xyz.xenondevs.nova.network.event.clientbound.ClientboundSoundEntityPacketEvent
+import xyz.xenondevs.nova.network.event.clientbound.ClientboundSoundPacketEvent
+import xyz.xenondevs.nova.network.event.registerPacketListener
+import xyz.xenondevs.nova.resources.lookup.ResourceLookups
+import xyz.xenondevs.nova.util.MINECRAFT_SERVER
+import xyz.xenondevs.nova.util.nmsBlockState
+import xyz.xenondevs.nova.util.registerEvents
+import xyz.xenondevs.nova.util.take
+import xyz.xenondevs.nova.world.block.NovaBlockState
+import xyz.xenondevs.nova.world.block.logic.PacketBlocks
+import xyz.xenondevs.nova.world.format.WorldDataManager
+import kotlin.random.Random
+
+internal object SoundEngine : Listener, PacketListener {
+    
+    @InternalInit(
+        stage = PRE_WORLD,
+        runAfter = [WorldDataManager::class]
+    )
+    private fun init() {
+        registerEvents()
+        registerPacketListener()
+    }
+    
+    fun overridesSound(sound: String): Boolean {
+        return sound.removePrefix("minecraft:") in ResourceLookups.soundOverrides
+    }
+    
+    fun overridesSound(sound: Sound): Boolean {
+        return overridesSound(CraftSound.bukkitToMinecraft(sound))
+    }
+    
+    fun overridesSound(sound: SoundEvent): Boolean {
+        return overridesSound(sound.location.toString())
+    }
+    
+    @JvmStatic
+    fun overridesSound(sound: Holder<SoundEvent>): Boolean {
+        val location = sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
+        return location.namespace == "minecraft" && location.path in ResourceLookups.soundOverrides
+    }
+    
+    /**
+     * Returns `true` if the interacting player should be excluded from a server-broadcast
+     * interaction sound (open/close/click) because their client already plays an un-overridden
+     * vanilla sound for [state]'s clientside collider.
+     *
+     * When the collider does not predict a client sound (e.g. `IRON_DOOR` / `IRON_TRAPDOOR`) or
+     * its predicted sound is silenced in [ResourceLookups.soundOverrides], this returns `false`
+     * so the server sends the configured custom sound to ALL players, including the clicking player.
+     */
+    fun shouldExcludeInteractingPlayer(state: NovaBlockState, active: Boolean): Boolean {
+        val clientsideBlock = PacketBlocks.getClientSideState(state.nmsBlockState).block
+        val predictedSound = when (clientsideBlock) {
+            is FenceGateBlock -> if (active) clientsideBlock.type.fenceGateOpen() else clientsideBlock.type.fenceGateClose()
+            is ButtonBlock -> if (active) clientsideBlock.type.buttonClickOn() else clientsideBlock.type.buttonClickOff()
+            is DoorBlock -> if (clientsideBlock.type().canOpenByHand()) {
+                if (active) clientsideBlock.type().doorOpen() else clientsideBlock.type().doorClose()
+            } else null
+            is TrapDoorBlock -> if (clientsideBlock.type.canOpenByHand()) {
+                if (active) clientsideBlock.type.trapdoorOpen() else clientsideBlock.type.trapdoorClose()
+            } else null
+            else -> null
+        } ?: return false
+        return !overridesSound(predictedSound)
+    }
+    
+    @JvmStatic
+    fun broadcast(entity: Entity, oldSound: SoundEvent, newSound: SoundEvent, volume: Float, pitch: Float) {
+        val level = entity.level()
+        val player = if (overridesSound(oldSound)) null else entity as? Player
+        
+        level.playSound(
+            player,
+            entity.x, entity.y, entity.z,
+            newSound,
+            entity.soundSource,
+            volume, pitch
+        )
+    }
+    
+    @JvmStatic
+    fun broadcastIfOverridden(
+        level: Level, x: Double, y: Double, z: Double, radius: Double,
+        oldSound: String, newSound: String, volume: Float, pitch: Float, source: SoundSource
+    ) {
+        if (!overridesSound(oldSound))
+            return
+        
+        MINECRAFT_SERVER.playerList.broadcast(
+            null,
+            x, y, z,
+            radius,
+            level.dimension(),
+            ClientboundSoundPacket(
+                Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.parse(newSound))),
+                source,
+                x, y, z,
+                volume, pitch,
+                Random.nextLong()
+            )
+        )
+    }
+    
+    @PacketHandler
+    private fun handleSoundPacket(event: ClientboundSoundPacketEvent) {
+        val location = event.sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
+        if (location.namespace == "minecraft" && location.path in ResourceLookups.soundOverrides) {
+            event.sound = getNovaSound(location.path)
+        }
+    }
+    
+    @PacketHandler
+    private fun handleSoundPacket(event: ClientboundSoundEntityPacketEvent) {
+        val location = event.sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
+        if (location.namespace == "minecraft" && location.path in ResourceLookups.soundOverrides) {
+            event.sound = getNovaSound(location.path)
+        }
+    }
+    
+    private fun getNovaSound(path: String): Holder<SoundEvent> =
+        Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("nova", path)))
+    
+}
