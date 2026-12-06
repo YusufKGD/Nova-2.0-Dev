@@ -26,6 +26,7 @@ import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.world.InteractionResult
@@ -161,13 +162,41 @@ open class Crop(
     companion object : Crop() {
         
         /**
+         * Creates a per-state `categorySelector` for `NovaBlockBuilder.stateBacked(categorySelector = ...)`
+         * that assigns newly planted / young crop stages (`age <= attachedMaxAge`) to
+         * [BackingStateCategory.TRIPWIRE_ATTACHED] (1.5px low hitbox) and grown / near-grown stages
+         * (`age > attachedMaxAge`) to [BackingStateCategory.TRIPWIRE_UNATTACHED] (8px tall hitbox).
+         *
+         * Uses zero display entities while real tripwire states remain available, and automatically
+         * falls back to shared `torchflower_crop` state stealing only if all tripwire states run out.
+         */
+        fun backingCategories(
+            ageProperty: () -> IntProperty = { AGE_7 },
+            attachedMaxAge: Int? = null
+        ): BlockSelectorScope.() -> List<BackingStateCategory> = {
+            val prop = ageProperty()
+            val age = getPropertyValueOrNull(prop) ?: 0
+            val maxPropAge = prop.values.max().coerceAtLeast(1)
+            val threshold = attachedMaxAge ?: ((maxPropAge - 1) / 2)
+            if (age <= threshold) {
+                listOf(BackingStateCategory.TRIPWIRE_ATTACHED, BackingStateCategory.TRIPWIRE_UNATTACHED)
+            } else {
+                listOf(BackingStateCategory.TRIPWIRE_UNATTACHED, BackingStateCategory.TRIPWIRE_ATTACHED)
+            }
+        }
+        
+        /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping
-         * [ageProperty] onto a vanilla ageable crop collider (defaulting to [BlockTypeEntries.POTATOES],
-         * which provides stage-accurate hitbox heights from `0..7` without overriding wheat).
+         * [ageProperty] onto a shared vanilla ageable crop collider (defaulting to
+         * [BlockTypeEntries.TORCHFLOWER_CROP], using `age=0` for seedlings and `age=1` for grown
+         * stages without stealing wheat/potatoes).
+         *
+         * Prefer `stateBacked(categorySelector = Crop.backingCategories(...))` first for zero-entity
+         * tripwire-backed crops.
          */
         fun collider(
             ageProperty: () -> IntProperty = { AGE_7 },
-            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.POTATOES
+            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TORCHFLOWER_CROP
         ): BlockSelectorScope.() -> BlockData = {
             val prop = ageProperty()
             val data = baseBlock.get().createBlockData()

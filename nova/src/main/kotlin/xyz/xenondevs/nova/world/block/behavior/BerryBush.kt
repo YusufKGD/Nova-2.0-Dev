@@ -19,6 +19,7 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
@@ -93,12 +94,23 @@ open class BerryBush(
     companion object {
         
         /**
+         * Creates a per-state `categorySelector` assigning young berry bush stages to
+         * [BackingStateCategory.TRIPWIRE_ATTACHED] and grown stages to
+         * [BackingStateCategory.TRIPWIRE_UNATTACHED].
+         */
+        fun backingCategories(
+            ageProperty: () -> IntProperty = { AGE_3 },
+            attachedMaxAge: Int? = 0
+        ): BlockSelectorScope.() -> List<BackingStateCategory> =
+            Crop.backingCategories(ageProperty, attachedMaxAge)
+        
+        /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.SWEET_BERRY_BUSH]).
+         * (defaulting to shared [BlockTypeEntries.TORCHFLOWER_CROP]).
          */
         fun collider(
             ageProperty: () -> IntProperty = { AGE_3 },
-            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.SWEET_BERRY_BUSH
+            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TORCHFLOWER_CROP
         ): BlockSelectorScope.() -> BlockData = Crop.collider(ageProperty, baseBlock)
         
     }

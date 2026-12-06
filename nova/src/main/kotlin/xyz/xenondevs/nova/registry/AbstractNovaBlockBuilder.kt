@@ -23,6 +23,7 @@ import xyz.xenondevs.commons.provider.uninitializedProvider
 import xyz.xenondevs.nova.config.CONFIGS
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
+import xyz.xenondevs.nova.resources.builder.layout.block.ShapedBackingPool
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelLayout
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
@@ -279,7 +280,38 @@ internal abstract class AbstractNovaBlockBuilder<T : NovaBlock>(
             priority,
             listOf(category, *categories).flatMap { it.backingStateConfigTypes },
             category.fallbackCollider,
+            category.eraseFallbackVanillaModel,
             modelSelector
+        )
+    }
+    
+    override fun stateBacked(
+        priority: Int,
+        categorySelector: BlockSelectorScope.() -> List<BackingStateCategory>,
+        modelSelector: BlockModelSelectorScope.() -> ModelBuilder
+    ) {
+        layout = BlockModelLayout.DynamicStateBacked(
+            priority,
+            categorySelector,
+            modelSelector
+        )
+    }
+    
+    override fun shapedBacked(
+        pool: ShapedBackingPool,
+        priority: Int,
+        fallbackStateSelector: BlockSelectorScope.() -> BlockData,
+        extraColliderSelector: BlockSelectorScope.() -> List<ColliderCube>,
+        extraHitboxSelector: BlockSelectorScope.() -> List<HitboxCuboid>,
+        modelSelector: BlockModelSelectorScope.() -> ModelBuilder
+    ) {
+        layout = BlockModelLayout.ShapedBacked(
+            priority = priority,
+            pool = pool,
+            fallbackStateSelector = fallbackStateSelector,
+            extraColliderSelector = extraColliderSelector,
+            extraHitboxSelector = extraHitboxSelector,
+            modelSelector = modelSelector
         )
     }
     
@@ -318,6 +350,7 @@ internal abstract class AbstractNovaBlockBuilder<T : NovaBlock>(
             priority = priority,
             configTypes = listOf(category, *categories).flatMap { it.backingStateConfigTypes },
             fallbackCollider = category.fallbackCollider,
+            eraseFallbackVanillaModel = category.eraseFallbackVanillaModel,
             useStateBacked = useStateBacked,
             stateSelector = stateSelector,
             eraseSelectedVanillaModels = eraseSelectedVanillaModels,

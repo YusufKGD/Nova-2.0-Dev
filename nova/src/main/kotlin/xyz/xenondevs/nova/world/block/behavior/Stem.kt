@@ -17,7 +17,9 @@ import org.bukkit.block.data.BlockData
 import org.bukkit.event.block.BlockGrowEvent
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.nmsBlock
 import xyz.xenondevs.nova.util.nmsBlockState
@@ -139,12 +141,23 @@ open class Stem(
         private val HORIZONTAL_FACES = arrayOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
         
         /**
+         * Creates a per-state `categorySelector` assigning young stem stages to
+         * [BackingStateCategory.TRIPWIRE_ATTACHED] and mature stages to
+         * [BackingStateCategory.TRIPWIRE_UNATTACHED].
+         */
+        fun backingCategories(
+            ageProperty: () -> IntProperty = { AGE_7 },
+            attachedMaxAge: Int? = null
+        ): BlockSelectorScope.() -> List<BackingStateCategory> =
+            Crop.backingCategories(ageProperty, attachedMaxAge)
+        
+        /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.MELON_STEM]).
+         * (defaulting to shared [BlockTypeEntries.TORCHFLOWER_CROP]).
          */
         fun collider(
             ageProperty: () -> IntProperty = { AGE_7 },
-            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.MELON_STEM
+            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TORCHFLOWER_CROP
         ): BlockSelectorScope.() -> BlockData = Crop.collider(ageProperty, baseBlock)
         
     }
@@ -210,9 +223,19 @@ open class AttachedStem(
         
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.ATTACHED_MELON_STEM]).
+         * using the shared grown `torchflower_crop[age=1]` collider.
+         *
+         * Prefer `stateBacked(BackingStateCategory.TRIPWIRE_UNATTACHED)` first for zero-entity rendering.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.ATTACHED_MELON_STEM): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.torchflowerCropGrown()
+        }
+        
+        /**
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             val data = baseBlock.get().createBlockData()
             if (data is org.bukkit.block.data.Directional) {
                 data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH

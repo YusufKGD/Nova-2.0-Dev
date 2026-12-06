@@ -133,6 +133,7 @@ internal object ResourceGeneration {
             val [layout, _, states] = request
             digest.update(block.key.asString().toByteArray())
             digest.update((layout::class.qualifiedName ?: "").toByteArray())
+            digest.update(layout.toString().toByteArray())
             for (state in states) {
                 digest.update(state.toString().toByteArray())
             }

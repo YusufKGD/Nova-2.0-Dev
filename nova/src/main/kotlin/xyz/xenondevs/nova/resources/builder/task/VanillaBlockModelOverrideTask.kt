@@ -13,7 +13,6 @@ import xyz.xenondevs.nova.resources.builder.data.BlockStateDefinition
 import xyz.xenondevs.nova.resources.builder.data.InternalResourcePackDTO
 import xyz.xenondevs.nova.resources.builder.data.ItemModel
 import xyz.xenondevs.nova.resources.builder.data.ItemModelDefinition
-import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelLayout
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.model.Model
@@ -22,6 +21,7 @@ import xyz.xenondevs.nova.resources.lookup.ResourceLookups
 import xyz.xenondevs.nova.util.nmsBlock
 import xyz.xenondevs.nova.util.toPropertyStringMap
 import xyz.xenondevs.nova.world.block.blockType
+import xyz.xenondevs.nova.world.block.state.model.BackingStateBlockModelProvider
 import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelData
 import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelProvider
 
@@ -60,9 +60,26 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
      * Finds all block states that were requested to be hidden.
      */
     private fun findStatesToHide() = buildMap<BlockType, MutableSet<ProtoBlockState>> {
-        val backingBlocks: Set<BlockType> = BackingStateCategory.entries.asSequence()
-            .flatMap { it.backingStateConfigTypes.asSequence() }
-            .mapTo(HashSet()) { it.of(0).blockType.get() }
+        val assignedBackingStates: Set<ProtoBlockState> = ResourceLookups.blockModel.values
+            .asSequence()
+            .filterIsInstance<BackingStateBlockModelProvider>()
+            .mapTo(HashSet()) { ProtoBlockState(it.info.blockType, it.info.vanillaBlockState.toPropertyStringMap()) }
+        
+        fun tryAddState(blockData: org.bukkit.block.data.BlockData) {
+            val blockType = blockData.blockType
+            if (blockType.key.namespace() != "minecraft") {
+                builder.logger.warn("Cannot hide the model of non-vanilla backing state $blockData")
+                return
+            }
+            val proto = ProtoBlockState.from(blockData)
+            if (proto in assignedBackingStates) {
+                builder.logger.warn("Cannot hide the model of $blockData because this exact state is assigned to a state-backed Nova block")
+                return
+            }
+            getOrPut(blockType, ::HashSet) += proto
+        }
+        
+        // 1. Explicit entity-backed and hybrid blocks with eraseSelectedVanillaModels = true
         for ([layout, _, states] in BlockModelTask.requests.values) {
             val stateSelector: (BlockSelectorScope.() -> org.bukkit.block.data.BlockData)
             val filter: (BlockSelectorScope) -> Boolean
@@ -87,18 +104,13 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
                 val scope = BlockSelectorScope(protoState)
                 if (!filter(scope))
                     continue
-                val blockData = stateSelector(scope)
-                val blockType = blockData.blockType
-                if (blockType.key.namespace() != "minecraft") {
-                    builder.logger.warn("Cannot hide the model of non-vanilla backing state $blockData")
-                    continue
-                }
-                if (blockType in backingBlocks) {
-                    builder.logger.warn("Cannot hide the model of $blockData because its block is reserved for state-backed Nova blocks")
-                    continue
-                }
-                getOrPut(blockType, ::HashSet) += ProtoBlockState.from(blockData)
+                tryAddState(stateSelector(scope))
             }
+        }
+        
+        // 2. Real-first state-backed / shaped-backed blocks that overflowed into state-stealing fallbacks
+        for (fallbackProvider in BlockModelTask.stolenFallbackProviders) {
+            tryAddState(fallbackProvider.get())
         }
     }
     

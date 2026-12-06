@@ -8,6 +8,7 @@ import org.bukkit.block.PistonMoveReaction
 import org.bukkit.block.data.BlockData
 import org.bukkit.inventory.ItemType
 import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
+import xyz.xenondevs.nova.resources.builder.layout.block.ShapedBackingPool
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.DEFAULT_BLOCK_MODEL_SELECTOR
@@ -85,6 +86,45 @@ sealed interface NovaBlockBuilder : ConfigurableBuilder, NameableBuilder, Regist
     fun stateBacked(
         priority: Int,
         category: BackingStateCategory, vararg categories: BackingStateCategory,
+        modelSelector: BlockModelSelectorScope.() -> ModelBuilder = DEFAULT_BLOCK_MODEL_SELECTOR
+    )
+    
+    /**
+     * Configures a per-state backing category selector via [categorySelector], allowing different
+     * block states of the same block to claim different [BackingStateCategory] pools (for example,
+     * young crop stages using [BackingStateCategory.TRIPWIRE_ATTACHED] and grown crop stages using
+     * [BackingStateCategory.TRIPWIRE_UNATTACHED]).
+     *
+     * If all real states in the selected categories are exhausted, Nova automatically falls back
+     * to entity-backed rendering using the first category's fallback collider (stealing that shared
+     * vanilla state only when needed).
+     *
+     * Exclusive with [entityBacked], [shapedBacked], [hybridBacked], and [modelLess].
+     */
+    fun stateBacked(
+        priority: Int = 0,
+        categorySelector: BlockSelectorScope.() -> List<BackingStateCategory>,
+        modelSelector: BlockModelSelectorScope.() -> ModelBuilder = DEFAULT_BLOCK_MODEL_SELECTOR
+    )
+    
+    /**
+     * Configures a real-first shaped backing layout using [pool] (such as [ShapedBackingPool.SLAB],
+     * [ShapedBackingPool.STAIRS], [ShapedBackingPool.DOOR], [ShapedBackingPool.TRAPDOOR],
+     * [ShapedBackingPool.FENCE_GATE], [ShapedBackingPool.LANTERN], [ShapedBackingPool.PANE], or
+     * [ShapedBackingPool.DIRECTIONAL_ROD]).
+     *
+     * Nova first allocates an unused/masked vanilla block slot from [pool] (zero display entities,
+     * zero state stealing, native smooth lighting and waterlogging). Only once all real slots in
+     * [pool] are exhausted does Nova fall back to entity-backed state stealing using [fallbackStateSelector].
+     *
+     * Exclusive with [stateBacked], [entityBacked], [hybridBacked], and [modelLess].
+     */
+    fun shapedBacked(
+        pool: ShapedBackingPool,
+        priority: Int = 0,
+        fallbackStateSelector: BlockSelectorScope.() -> BlockData = pool.fallbackStateSelector,
+        extraColliderSelector: BlockSelectorScope.() -> List<ColliderCube> = DEFAULT_EXTRA_COLLIDER_SELECTOR,
+        extraHitboxSelector: BlockSelectorScope.() -> List<HitboxCuboid> = { extraColliderSelector().map(HitboxCuboid::fromCollider) },
         modelSelector: BlockModelSelectorScope.() -> ModelBuilder = DEFAULT_BLOCK_MODEL_SELECTOR
     )
     

@@ -26,6 +26,7 @@ import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
@@ -274,9 +275,20 @@ open class Sapling(
         
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.JUNGLE_SAPLING] so oak saplings remain untouched).
+         * using the shared `pitcher_crop[half=upper, age=4]` collider (never steals vanilla saplings).
+         *
+         * Prefer `stateBacked(BackingStateCategory.SAPLING)` first, which allocates real sapling
+         * states and automatically falls back to this shared collider only if all real slots run out.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.JUNGLE_SAPLING): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.pitcherCropTop()
+        }
+        
+        /**
+         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         

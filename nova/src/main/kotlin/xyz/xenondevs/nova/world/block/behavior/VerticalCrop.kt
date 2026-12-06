@@ -24,6 +24,7 @@ import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.FluidFlowMode
 import xyz.xenondevs.nova.world.block.NovaBlockState
@@ -206,9 +207,20 @@ open class VerticalCrop(
         
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.SUGAR_CANE]).
+         * using the shared `pitcher_crop[half=upper, age=4]` collider (never steals vanilla sugar cane).
+         *
+         * Prefer `stateBacked(BackingStateCategory.SUGAR_CANE)` or `stateBacked(BackingStateCategory.CACTUS)`
+         * first for zero-entity real vertical crop states.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.SUGAR_CANE): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.pitcherCropTop()
+        }
+        
+        /**
+         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         

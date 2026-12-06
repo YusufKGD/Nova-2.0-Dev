@@ -28,6 +28,7 @@ import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.axis
@@ -146,9 +147,17 @@ open class DoublePlant(
         
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.FERN]).
+         * using the shared grown `torchflower_crop[age=1]` collider (`6x10x6`, centered, zero XZ jitter).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.FERN): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.torchflowerCropGrown()
+        }
+        
+        /**
+         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         

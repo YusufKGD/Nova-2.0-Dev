@@ -175,3 +175,30 @@ Use this checklist when auditing the code or testing on a live server:
 2. **Live lighting test of `PALM_SLAB` (`hybridBacked`)**: Merge two `PALM_SLAB`s into a double slab next to `PALM_PLANKS` — verify identical smooth lighting, Ambient Occlusion, and instant response to torches placed several blocks away.
 3. **Live sound test of `FenceGate` & `Button`**: Test both `PALM_FENCE_GATE` / `PALM_BUTTON`, a custom stone/metal sound on a default mangrove collider, and genuine vanilla mangrove/oak fence gates & buttons to confirm single, accurate sounds for the clicking player and bystanders.
 4. **Live trident test**: Compare `novashowcase:topaz_trident` side-by-side against a vanilla `minecraft:trident` for throw speed, arc, scale, mid-air visibility, Loyalty return, and enchanted glint.
+
+---
+
+## 5. Real-First Backing State Pools & Shared Plant Solutions
+
+To eliminate unnecessary entity-backed state stealing (which replaces common vanilla blocks across the world with display entities), Nova now allocates **real unused/masked vanilla block states first** and automatically falls back to **state stealing only when real slots are exhausted**:
+
+### 5.1 Shaped Real-First Pools (`ShapedBackingPool` & `NovaBlockBuilder.shapedBacked`)
+- **`SLAB`** (5 real slots): `petrified_oak_slab` (masked to `oak_slab`) + 4 unwaxed cut copper slabs (masked to `waxed_*`). Overflow falls back to `NOTE_BLOCK` for double slabs and state stealing on `waxed_weathered_cut_copper_slab` for single slabs.
+- **`STAIRS`** (4 real slots): 4 unwaxed cut copper stairs (masked to `waxed_*`).
+- **`DOOR`** (21 real slots): `iron_door[powered=true]`, 8 unwaxed copper door slots (`powered=false/true` masked to `waxed_*`), and 12 wooden `powered=true` door slots.
+- **`TRAPDOOR`** (21 real slots): `iron_trapdoor[powered=true]`, 8 unwaxed copper trapdoor slots, and 12 wooden `powered=true` trapdoor slots.
+- **`FENCE_GATE`** (12 real slots): all 12 wooden `powered=true` fence gates masked to `powered=false`.
+- **`LANTERN`** (4 real slots): 4 unwaxed copper lanterns masked to `waxed_*`.
+- **`PANE`** (4 real slots): 4 unwaxed copper bars masked to `waxed_*`.
+- **`DIRECTIONAL_ROD`** (4 real slots): 4 unwaxed lightning rods (`powered=false`) masked to `waxed_*`.
+- Untouched vanilla variants are preserved by `BlockModelTask.writeBlockStateFiles()`, and `VanillaBlockModelOverrideTask` only erases states actually needed by explicit entity-backed blocks or overflow fallbacks (`BlockModelTask.stolenFallbackProviders`).
+
+### 5.2 Shared Plant Solutions & Real Plant Categories (`BackingStateCategory` & `SharedPlantColliders`)
+- **Saplings**: Real `BackingStateCategory.SAPLING` (8 `*_sapling[stage=1]` slots masked to `stage=0`) -> shared fallback `pitcher_crop[half=upper, age=4]` (`10x15x10`, zero XZ jitter).
+- **Flowers (`Bush`, `DoublePlant`)**: Shared `torchflower_crop[age=1]` collider (`6x10x6`, centered, zero XZ jitter).
+- **Growable Crops (`Crop`, `Stem`, `BerryBush`)**: Per-state `stateBacked(categorySelector = Crop.backingCategories(...))` assigns young stages to `TRIPWIRE_ATTACHED` (1.5px hitbox) and grown/near-grown stages to `TRIPWIRE_UNATTACHED` (8px hitbox), overflowing to `torchflower_crop[age=0/1]`.
+- **Simple Water Plants (`WaterPlant`, `DoubleWaterPlant`)**: Real `BackingStateCategory.DEAD_CORAL` (9 `dead_*_coral[waterlogged=true]` slots) + `BackingStateCategory.KELP` (25 `kelp[age=1..25]` slots) -> shared fallback `dead_tube_coral[waterlogged=true]` (never steals ocean seagrass).
+- **Sugar Cane & Cactus (`VerticalCrop`)**: Real `BackingStateCategory.SUGAR_CANE` (15 slots) and `BackingStateCategory.CACTUS` (15 slots) -> shared fallback `pitcher_crop[half=upper, age=4]`.
+- **Hanging / Climbing Vines (`GrowingPlantHead/Body`, `Hanging`)**: Real `CAVE_VINES` (48 slots), `WEEPING_VINES` (25 slots), and `TWISTING_VINES` (25 slots) -> shared fallback `pitcher_crop[half=upper, age=4]`.
+- **Transparent Full Cubes**: `BackingStateCategory.COPPER_GRATE` (4 waterloggable unwaxed copper grates masked to `waxed_*`).
+

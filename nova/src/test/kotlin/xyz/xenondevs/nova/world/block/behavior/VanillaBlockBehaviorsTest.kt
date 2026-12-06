@@ -18,6 +18,8 @@ import org.junit.jupiter.api.Test
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.entries.ItemTypeEntries
 import xyz.xenondevs.nova.world.item.behavior.PlaceOnLiquid
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
+import xyz.xenondevs.nova.resources.builder.layout.block.ShapedBackingPool
 import kotlin.random.Random
 
 class VanillaBlockBehaviorsTest {
@@ -388,6 +390,47 @@ class VanillaBlockBehaviorsTest {
         assertEquals(SofaShape.STRAIGHT, Sofa.resolveCornerShape(BlockFace.NORTH, BlockFace.SOUTH))
         assertTrue(MultiHighBlock.isValidPartIndex(1, 0, 2))
         assertFalse(MultiHighBlock.isValidPartIndex(3, 0, 2))
+    }
+    
+    @Test
+    fun `real-first backing pools and plant categories are bootstrap-safe and round-trip state IDs`() {
+        // Shaped pools expose real vanilla slots first (petrified slab, unwaxed copper variants, powered=true doors/trapdoors/gates)
+        assertEquals(5, ShapedBackingPool.SLAB.slots.size)
+        assertEquals(4, ShapedBackingPool.STAIRS.slots.size)
+        assertEquals(21, ShapedBackingPool.DOOR.slots.size)
+        assertEquals(21, ShapedBackingPool.TRAPDOOR.slots.size)
+        assertEquals(12, ShapedBackingPool.FENCE_GATE.slots.size)
+        assertEquals(4, ShapedBackingPool.LANTERN.slots.size)
+        assertEquals(4, ShapedBackingPool.PANE.slots.size)
+        assertEquals(4, ShapedBackingPool.DIRECTIONAL_ROD.slots.size)
+        
+        // Verify bit-packed ID round-trip for every shaped pool's first slot
+        for (pool in ShapedBackingPool.entries) {
+            val slot = pool.slots.first()
+            for (id in 0..slot.maxId) {
+                val cfg = slot.of(id, false)
+                assertEquals(id, cfg.id, "ID mismatch for ${slot.fileName} id=$id")
+                assertEquals(cfg, slot.of(cfg.variantMap), "Variant map round-trip mismatch for ${slot.fileName}")
+                if (slot.isWaterloggable) {
+                    val wl = slot.of(id, true)
+                    assertEquals(id, wl.id)
+                    assertTrue(wl.waterlogged)
+                    assertEquals(wl, slot.of(wl.variantMap))
+                }
+            }
+        }
+        
+        // Verify plant categories & fallback flags
+        assertTrue(BackingStateCategory.SAPLING.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.SUGAR_CANE.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.CACTUS.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.DEAD_CORAL.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.KELP.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.TRIPWIRE_ATTACHED.eraseFallbackVanillaModel)
+        assertTrue(BackingStateCategory.TRIPWIRE_UNATTACHED.eraseFallbackVanillaModel)
+        assertEquals(8, BackingStateCategory.SAPLING.backingStateConfigTypes.size)
+        assertEquals(9, BackingStateCategory.DEAD_CORAL.backingStateConfigTypes.size)
+        assertEquals(4, BackingStateCategory.COPPER_GRATE.backingStateConfigTypes.size)
     }
     
 }

@@ -3,8 +3,10 @@
 package xyz.xenondevs.nova.resources.builder.task
 
 import org.bukkit.block.BlockType
+import org.bukkit.block.data.BlockData
 import org.joml.Matrix4f
 import xyz.xenondevs.commons.collections.flatMap
+import xyz.xenondevs.commons.provider.Provider
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.config.MAIN_CONFIG
 import xyz.xenondevs.nova.config.entry
@@ -25,6 +27,8 @@ import xyz.xenondevs.nova.resources.builder.layout.item.ItemModelDefinitionBuild
 import xyz.xenondevs.nova.resources.builder.model.ModelBuilder
 import xyz.xenondevs.nova.resources.builder.task.basepack.BasePacks
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
+import xyz.xenondevs.nova.util.nmsBlock
+import xyz.xenondevs.nova.util.toPropertyStringMap
 import xyz.xenondevs.nova.world.block.state.model.BackingStateBlockModelProvider
 import xyz.xenondevs.nova.world.block.state.model.BackingStateConfig
 import xyz.xenondevs.nova.world.block.state.model.BackingStateConfigType
@@ -33,6 +37,7 @@ import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelData
 import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelProvider
 import xyz.xenondevs.nova.world.block.state.model.LeavesBackingStateConfigType
 import xyz.xenondevs.nova.world.block.state.model.ModelLessBlockModelProvider
+import xyz.xenondevs.nova.world.block.state.model.ShapedBackingStateConfigType
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 
 private val DISABLED_BACKING_STATE_CATEGORIES: Set<BackingStateCategory> by MAIN_CONFIG.entry("resource_pack", "generation", "disabled_backing_state_categories")
@@ -51,6 +56,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     private val configsByVariant = HashMap<BlockStateDefinition.Model, ArrayList<BackingStateConfig>>()
     
     private val blockStatePosition = HashMap<BackingStateConfigType<*>, Int>()
+    private val usedShapedSlots = HashSet<ShapedBackingStateConfigType<*>>()
     
     private val basePacks by builder.getBuildDataLazily<BasePacks>()
     private val modelContent by builder.getBuildDataLazily<ModelContent>()
@@ -59,6 +65,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     private val soundOverridesContent by builder.getBuildDataLazily<SoundOverridesContent>()
     
     override suspend fun run() {
+        stolenFallbackProviders.clear()
         loadExistingBlockStateVariants()
         assignBlockModels()
         writeBlockStateFiles()
@@ -111,15 +118,33 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     private fun assignBlockModels() {
         val lookup = HashMap<ProtoBlockState, BlockModelProvider>()
         
-        // state-backed and hybrid blocks, sort by:
-        // 1. state backed priority (descending)
-        // 2. amount of available states (ascending)
-        // 3. id
+        // 1. Shaped real-first blocks (Slabs, Stairs, Doors, Trapdoors, FenceGates, Lanterns, Panes, Rods)
+        // Allocates real unused/masked vanilla slots first; falls back to state stealing only when a pool is exhausted.
+        requests.entries
+            .mapNotNull { [block, pair] ->
+                val [layout, _, blockStates] = pair
+                if (layout is BlockModelLayout.ShapedBacked) Triple(block, layout, blockStates) else null
+            }
+            .sortedWith(
+                compareByDescending<Triple<RegistryEntry.Paper<BlockType>, BlockModelLayout.ShapedBacked, List<ProtoBlockState>>> { [_, layout, _] ->
+                    layout.priority
+                }.thenBy { [block, _, _] -> block.key }
+            )
+            .forEach { [block, layout, blockStates] ->
+                assignShapedBlock(block, layout, blockStates, lookup)
+            }
+        
+        // 2. State-backed, dynamic state-backed, and hybrid blocks, sort by:
+        //    1. state backed priority (descending)
+        //    2. amount of available states (ascending)
+        //    3. id
         requests.entries
             .mapNotNull { [block, pair] ->
                 val [layout, _, blockStates] = pair
                 when (layout) {
-                    is BlockModelLayout.StateBacked, is BlockModelLayout.Hybrid -> Triple(block, layout, blockStates)
+                    is BlockModelLayout.StateBacked,
+                    is BlockModelLayout.DynamicStateBacked,
+                    is BlockModelLayout.Hybrid -> Triple(block, layout, blockStates)
                     else -> null
                 }
             }
@@ -127,6 +152,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                 compareByDescending<Triple<RegistryEntry.Paper<BlockType>, BlockModelLayout, List<ProtoBlockState>>> { [_, layout, _] ->
                     when (layout) {
                         is BlockModelLayout.StateBacked -> layout.priority
+                        is BlockModelLayout.DynamicStateBacked -> layout.priority
                         is BlockModelLayout.Hybrid -> layout.priority
                         else -> 0
                     }
@@ -136,7 +162,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                         is BlockModelLayout.Hybrid -> layout.configTypes
                         else -> emptyList()
                     }
-                    configTypes.sumOf { it.maxId - it.blockedIds.size }
+                    if (configTypes.isEmpty()) Int.MAX_VALUE else configTypes.sumOf { it.maxId - it.blockedIds.size }
                 }.thenBy { [block, _, _] -> block.key }
             )
             .forEach { [_, layout, blockStates] ->
@@ -152,10 +178,37 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                                     soundOverridesContent.useBlockData(cfg.blockType.map { it.createBlockData() })
                                 } else {
                                     builder.logger.warn("No more block states for $blockState with layout $layout, falling back to display entity")
+                                    if (layout.eraseFallbackVanillaModel)
+                                        stolenFallbackProviders += layout.fallbackCollider
                                     val data = DisplayEntityBlockModelData(
                                         blockState[WATERLOGGED] == true,
                                         assignModelToItem(modelBuilder),
                                         layout.fallbackCollider,
+                                        emptyList(),
+                                        emptyList()
+                                    )
+                                    lookup[blockState] = DisplayEntityBlockModelProvider(data)
+                                    soundOverridesContent.useBlockData(data.colliderProvider)
+                                }
+                            }
+                            
+                            is BlockModelLayout.DynamicStateBacked -> {
+                                val categories = layout.categorySelector(scope)
+                                val configTypes = categories.flatMap { it.backingStateConfigTypes }
+                                val modelBuilder = layout.modelSelector(scope)
+                                val cfg = assignModelToVanillaBlockState(configTypes, modelBuilder, blockState[WATERLOGGED] == true)
+                                if (cfg != null) {
+                                    lookup[blockState] = BackingStateBlockModelProvider(cfg)
+                                    soundOverridesContent.useBlockData(cfg.blockType.map { it.createBlockData() })
+                                } else {
+                                    val fallbackCategory = categories.firstOrNull() ?: BackingStateCategory.NOTE_BLOCK
+                                    builder.logger.warn("No more block states for $blockState in categories $categories, falling back to display entity")
+                                    if (fallbackCategory.eraseFallbackVanillaModel)
+                                        stolenFallbackProviders += fallbackCategory.fallbackCollider
+                                    val data = DisplayEntityBlockModelData(
+                                        blockState[WATERLOGGED] == true,
+                                        assignModelToItem(modelBuilder),
+                                        fallbackCategory.fallbackCollider,
                                         emptyList(),
                                         emptyList()
                                     )
@@ -173,6 +226,8 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                                         soundOverridesContent.useBlockData(cfg.blockType.map { it.createBlockData() })
                                     } else {
                                         builder.logger.warn("No more block states for $blockState with layout $layout, falling back to display entity")
+                                        if (layout.eraseFallbackVanillaModel)
+                                            stolenFallbackProviders += layout.fallbackCollider
                                         val data = DisplayEntityBlockModelData(
                                             blockState[WATERLOGGED] == true,
                                             assignModelToItem(modelBuilder),
@@ -204,7 +259,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                 }
             }
         
-        // entity-backed blocks
+        // 3. Entity-backed blocks
         assignBlockModels<BlockModelLayout.EntityBacked> { blockState, layout, scope ->
             val models = when (layout) {
                 is BlockModelLayout.SimpleEntityBacked -> assignModelToItem(layout.modelSelector(scope))
@@ -221,7 +276,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
             soundOverridesContent.useBlockData(data.colliderProvider)
         }
         
-        // model-less blocks
+        // 4. Model-less blocks
         assignBlockModels<BlockModelLayout.ModelLess> { blockState, layout, scope ->
             val modelProvider = ModelLessBlockModelProvider(provider { layout.stateSelector(scope) })
             lookup[blockState] = modelProvider
@@ -229,6 +284,92 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
         }
         
         ResourceLookups.blockModel = lookup
+    }
+    
+    /**
+     * Attempts to assign all [blockStates] of a [BlockModelLayout.ShapedBacked] block to a single
+     * unused real vanilla slot from [layout.pool]. If all real slots are exhausted (or the block has
+     * extra states whose models collide inside one slot), falls back to state-stealing display entities.
+     */
+    private fun assignShapedBlock(
+        block: RegistryEntry.Paper<BlockType>,
+        layout: BlockModelLayout.ShapedBacked,
+        blockStates: List<ProtoBlockState>,
+        lookup: HashMap<ProtoBlockState, BlockModelProvider>
+    ) {
+        val prepared = blockStates.map { blockState ->
+            try {
+                val scope = BlockModelSelectorScope(blockState, builder, modelContent)
+                val modelBuilder = layout.modelSelector(scope)
+                val [model, rotations] = modelBuilder.buildBlockStateVariant(modelContent)
+                val variant = BlockStateDefinition.Model(modelContent.getOrPutGenerated(model), rotations.x(), rotations.y())
+                Triple(blockState, scope, modelBuilder to variant)
+            } catch (e: Exception) {
+                throw Exception("Failed to build model for $blockState", e)
+            }
+        }
+        
+        val slot = layout.pool.slots.firstOrNull { candidate ->
+            if (candidate in usedShapedSlots)
+                return@firstOrNull false
+            
+            // Verify no two block states map to the same backing state with conflicting models
+            val seen = HashMap<BackingStateConfig, BlockStateDefinition.Model>()
+            for ([blockState, _, pair] in prepared) {
+                val variant = pair.second
+                val cfg = candidate.fromProtoState(blockState)
+                val existing = seen[cfg]
+                if (existing != null && existing != variant)
+                    return@firstOrNull false
+                seen[cfg] = variant
+            }
+            true
+        }
+        
+        if (slot != null) {
+            usedShapedSlots += slot
+            for ([blockState, _, pair] in prepared) {
+                val variant = pair.second
+                val cfg = slot.fromProtoState(blockState)
+                modelContent.rememberUsage(variant.model)
+                variantByConfig[cfg] = variant
+                configsByVariant.getOrPut(variant, ::ArrayList) += cfg
+                lookup[blockState] = BackingStateBlockModelProvider(cfg)
+                soundOverridesContent.useBlockData(cfg.blockType.map { it.createBlockData() })
+            }
+            return
+        }
+        
+        // Real slots exhausted (or incompatible extra states): fall back to state stealing
+        builder.logger.info("Real shaped backing slots exhausted for ${block.key} (${layout.pool}), falling back to state-stealing display entity")
+        val pool = layout.pool
+        for ([blockState, scope, pair] in prepared) {
+            val modelBuilder = pair.first
+            if (pool.fallbackStateBackedPredicate?.invoke(scope) == true && pool.fallbackStateBackedCategory != null) {
+                val cfg = assignModelToVanillaBlockState(
+                    pool.fallbackStateBackedCategory.backingStateConfigTypes.toList(),
+                    modelBuilder,
+                    blockState[WATERLOGGED] == true
+                )
+                if (cfg != null) {
+                    lookup[blockState] = BackingStateBlockModelProvider(cfg)
+                    soundOverridesContent.useBlockData(cfg.blockType.map { it.createBlockData() })
+                    continue
+                }
+            }
+            
+            val colliderProvider = provider { layout.fallbackStateSelector(scope) }
+            stolenFallbackProviders += colliderProvider
+            val data = DisplayEntityBlockModelData(
+                blockState[WATERLOGGED] == true,
+                assignModelToItem(modelBuilder),
+                colliderProvider,
+                layout.extraColliderSelector(scope),
+                layout.extraHitboxSelector(scope)
+            )
+            lookup[blockState] = DisplayEntityBlockModelProvider(data)
+            soundOverridesContent.useBlockData(colliderProvider)
+        }
     }
     
     private inline fun <reified L : BlockModelLayout> assignBlockModels(
@@ -346,17 +487,44 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     }
     
     /**
-     * Writes all block state files to the resource pack.
+     * Writes all block state files to the resource pack, preserving untouched vanilla states
+     * (and multipart fallbacks) so non-assigned vanilla variants continue rendering normally.
      */
     private fun writeBlockStateFiles() {
         variantByConfig.entries
             // group by file id, because some backing state config types share the same file
             .groupBy { [cfg, _] -> ResourcePath.of(ResourceType.BlockStateDefinition, cfg.type.fileName) }
             .forEach { [bsdId, cfgModelEntries] ->
-                blockStateContent[bsdId] = BlockStateDefinition(
-                    variants = cfgModelEntries.associate { [cfg, model] ->
-                        BlockStateDefinition.Variant(cfg.variantMap) to listOf(model)
+                val baseDef = blockStateContent[bsdId]
+                val mergedVariants = LinkedHashMap<BlockStateDefinition.Variant, List<BlockStateDefinition.Model>>()
+                
+                // Preserve untouched vanilla variants for non-multipart definitions
+                if (baseDef != null && baseDef.multipart.isEmpty() && baseDef.variants.isNotEmpty()) {
+                    val sampleBlock = cfgModelEntries.first().key.blockType
+                    val possibleStates = runCatching { sampleBlock.get().nmsBlock.stateDefinition.possibleStates }.getOrNull()
+                    if (possibleStates != null) {
+                        for (nmsState in possibleStates) {
+                            val props = nmsState.toPropertyStringMap()
+                            val matched = baseDef.variants.entries.firstOrNull { [variant, _] ->
+                                variant.properties.all { [k, v] -> props[k] == v }
+                            }?.value
+                            if (matched != null) {
+                                mergedVariants[BlockStateDefinition.Variant(props)] = matched
+                            }
+                        }
+                    } else {
+                        mergedVariants.putAll(baseDef.variants)
                     }
+                }
+                
+                // Overlay Nova's assigned custom block models
+                for ([cfg, model] in cfgModelEntries) {
+                    mergedVariants[BlockStateDefinition.Variant(cfg.variantMap)] = listOf(model)
+                }
+                
+                blockStateContent[bsdId] = BlockStateDefinition(
+                    variants = mergedVariants,
+                    multipart = baseDef?.multipart ?: emptyList()
                 )
             }
         
@@ -375,6 +543,13 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
         
         val requests: Map<RegistryEntry.Paper<BlockType>, Triple<BlockModelLayout, ProtoBlockState, List<ProtoBlockState>>>
             field = HashMap()
+        
+        /**
+         * Lazy fallback collider providers used by state-backed / shaped-backed blocks whose real
+         * slots were exhausted and therefore fell back to state-stealing display entities.
+         * Consumed by [VanillaBlockModelOverrideTask] during `POST_WORLD`.
+         */
+        val stolenFallbackProviders = ArrayList<Provider<BlockData>>()
         
         /**
          * Requests the generation and assignment of models for all [states] of [entry] using [layout].

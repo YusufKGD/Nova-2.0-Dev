@@ -23,6 +23,7 @@ import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.axis
@@ -138,9 +139,20 @@ open class DoubleWaterPlant(
         
         /**
          * Creates a bootstrap-safe underwater `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * mapping [DOUBLE_BLOCK_HALF] onto [baseBlock] (defaulting to [BlockTypeEntries.TALL_SEAGRASS]).
+         * using the shared `dead_tube_coral[waterlogged=true]` collider (never steals ocean tall seagrass).
+         *
+         * Prefer `stateBacked(BackingStateCategory.DEAD_CORAL, BackingStateCategory.KELP)` first for
+         * zero-entity real underwater plant states.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TALL_SEAGRASS): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.deadCoralWaterlogged()
+        }
+        
+        /**
+         * Creates a bootstrap-safe underwater `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * mapping [DOUBLE_BLOCK_HALF] onto an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             val data = baseBlock.get().createBlockData()
             if (data is Bisected) {
                 data.half = getPropertyValueOrNull(DOUBLE_BLOCK_HALF) ?: Bisected.Half.BOTTOM

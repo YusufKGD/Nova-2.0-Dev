@@ -32,6 +32,7 @@ import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.nmsBlockState
@@ -372,9 +373,21 @@ open class GrowingPlantHead(
         
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.KELP] for underwater plants or [BlockTypeEntries.CAVE_VINES] for vines).
+         * using shared `dead_tube_coral[waterlogged=true]` when [underwater] is `true` or
+         * `pitcher_crop[half=upper, age=4]` otherwise.
+         *
+         * Prefer `stateBacked(BackingStateCategory.KELP)` (underwater) or
+         * `stateBacked(BackingStateCategory.CAVE_VINES / WEEPING_VINES / TWISTING_VINES)` first.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.CAVE_VINES): BlockSelectorScope.() -> BlockData = {
+        fun collider(underwater: Boolean = false): BlockSelectorScope.() -> BlockData = {
+            if (underwater) SharedPlantColliders.deadCoralWaterlogged() else SharedPlantColliders.pitcherCropTop()
+        }
+        
+        /**
+         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         
@@ -553,9 +566,18 @@ open class GrowingPlantBody(
         
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.CAVE_VINES_PLANT]).
+         * using shared `dead_tube_coral[waterlogged=true]` when [underwater] is `true` or
+         * `pitcher_crop[half=upper, age=4]` otherwise.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.CAVE_VINES_PLANT): BlockSelectorScope.() -> BlockData = {
+        fun collider(underwater: Boolean = false): BlockSelectorScope.() -> BlockData = {
+            if (underwater) SharedPlantColliders.deadCoralWaterlogged() else SharedPlantColliders.pitcherCropTop()
+        }
+        
+        /**
+         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         

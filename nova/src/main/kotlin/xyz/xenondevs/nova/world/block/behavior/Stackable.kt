@@ -20,6 +20,7 @@ import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.nmsBlockState
@@ -130,9 +131,19 @@ open class Stackable(
         
         /**
          * Creates a bootstrap-safe low-profile `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.PINK_PETALS]).
+         * using the shared `torchflower_crop[age=0]` collider (never steals vanilla pink petals).
+         *
+         * Prefer `stateBacked(BackingStateCategory.TRIPWIRE_ATTACHED)` first for zero-entity rendering.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.PINK_PETALS): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.torchflowerCropYoung()
+        }
+        
+        /**
+         * Creates a bootstrap-safe low-profile `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
         
