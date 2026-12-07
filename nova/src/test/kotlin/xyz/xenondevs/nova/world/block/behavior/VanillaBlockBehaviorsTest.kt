@@ -542,6 +542,10 @@ class VanillaBlockBehaviorsTest {
             assertEquals("$age", cfg.variantMap["age"])
             assertEquals(cfg, caveVinesType.of(cfg.variantMap))
         }
+
+        // FloatingPlant and Multiface zero-arg colliders are bootstrap-safe (do not touch server registries)
+        assertNotNull(FloatingPlant.collider())
+        assertNotNull(Multiface.collider())
     }
 
 }

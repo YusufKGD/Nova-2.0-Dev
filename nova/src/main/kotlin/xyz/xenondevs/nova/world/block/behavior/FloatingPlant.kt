@@ -11,7 +11,9 @@ import org.bukkit.Fluid
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
+import org.bukkit.block.data.Bisected
 import org.bukkit.block.data.BlockData
+import org.bukkit.block.data.type.TrapDoor as BukkitTrapDoor
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
@@ -41,23 +43,23 @@ open class FloatingPlant(
     private val allowIce: Boolean = true,
     private val stackable: Boolean = false
 ) : BlockBehavior {
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.BREAK }
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean =
         canSurvive(block, data)
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val below = block.getRelative(BlockFace.DOWN)
         if (stackable && (below.blockData as? NovaBlockState)?.blockType == state.blockType)
             return true
-        
+
         val level = block.world.serverLevel
         val fluidHere = level.getFluidState(block.nmsPos).type
         if (fluidHere != Fluids.EMPTY)
             return false
-        
+
         val belowFluid = level.getFluidState(below.nmsPos).type
         val belowBlock = below.blockData.nmsBlockState
         return isValidLiquidSurface(
@@ -69,7 +71,7 @@ open class FloatingPlant(
             allowIce = allowIce
         )
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -83,9 +85,9 @@ open class FloatingPlant(
         }
         return state
     }
-    
+
     companion object : FloatingPlant() {
-        
+
         internal fun isValidLiquidSurface(
             belowIsWaterSource: Boolean,
             belowIsLavaSource: Boolean,
@@ -100,15 +102,31 @@ open class FloatingPlant(
                 return true
             return false
         }
-        
+
         /**
          * Creates a bootstrap-safe floating pad `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.LILY_PAD]).
+         * using an impossible survival state (`iron_trapdoor[facing=north, half=bottom, open=false,
+         * powered=true, waterlogged=false]`) so natural vanilla lily pads keep their biome tinting
+         * and random rotations.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.LILY_PAD): BlockSelectorScope.() -> BlockData = {
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            val data = BlockTypeEntries.IRON_TRAPDOOR.get().createBlockData() as BukkitTrapDoor
+            data.facing = BlockFace.NORTH
+            data.half = Bisected.Half.BOTTOM
+            data.isOpen = false
+            data.isPowered = true
+            data.isWaterlogged = false
+            data
+        }
+
+        /**
+         * Creates a bootstrap-safe floating pad `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
-        
+
         /**
          * Returns the matching set of Bukkit [Fluid]s for `PlaceOnLiquid` item behavior.
          */
@@ -116,7 +134,7 @@ open class FloatingPlant(
             if (onWater) add(Fluid.WATER)
             if (onLava) add(Fluid.LAVA)
         }
-        
+
     }
-    
+
 }

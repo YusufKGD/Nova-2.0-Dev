@@ -28,9 +28,9 @@ import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.nmsBlockState
@@ -74,27 +74,29 @@ open class Multiface(
     private val randomSpreadChance: Double = 0.0,
     private val fireSpreadEvent: Boolean = true
 ) : BlockBehavior {
-    
+
     private val supportedFaces: List<BlockFace> =
         if (allowVerticalFaces) ALL_FACES else HORIZONTAL_FACES
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = buildSet {
             add(NORTH); add(EAST); add(SOUTH); add(WEST)
-            if (allowVerticalFaces) { add(UP); add(DOWN) }
+            if (allowVerticalFaces) {
+                add(UP); add(DOWN)
+            }
             if (waterloggable) add(WATERLOGGED)
         }
-    
+
     override val tags = provider {
         if (climbable) setOf(BlockTypeTags.CLIMBABLE) else emptySet()
     }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { if (waterloggable) FluidFlowMode.WATERLOG_OUT else FluidFlowMode.BREAK }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
         type == PathComputationType.AIR
-    
+
     override fun canBeReplaced(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): Boolean {
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
         val expectedItem = state.blockType.itemTypeOrNull ?: return false
@@ -107,15 +109,19 @@ open class Multiface(
             return false
         return state[prop] != true && isFaceSturdyForAttachment(block, attachFace)
     }
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         return supportedFaces.any { face ->
             val prop = propertyForFace(face)
             prop != null && data[prop] == true && isFaceSturdyForAttachment(block, face)
         }
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val existing = block.blockData as? NovaBlockState
         val base = if (existing != null && existing.blockType == state.blockType) {
             existing.clone()
@@ -129,13 +135,13 @@ open class Multiface(
                 }
             }
         }
-        
+
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)?.oppositeFace
         if (clickedFace != null && clickedFace in supportedFaces && isFaceSturdyForAttachment(block, clickedFace)) {
             propertyForFace(clickedFace)?.let { base[it] = true }
             return base
         }
-        
+
         for (face in supportedFaces) {
             val prop = propertyForFace(face) ?: continue
             if (base[prop] != true && isFaceSturdyForAttachment(block, face)) {
@@ -145,13 +151,13 @@ open class Multiface(
         }
         return base
     }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean =
         supportedFaces.any { face ->
             val prop = propertyForFace(face)
             prop != null && state[prop] == true && isFaceSturdyForAttachment(block, face)
         }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -164,7 +170,7 @@ open class Multiface(
             return state
         if (isFaceSturdyForAttachment(block, dir))
             return state
-        
+
         val updated = state.clone().apply { this[prop] = false }
         val hasAnyFace = supportedFaces.any { f -> propertyForFace(f)?.let { updated[it] == true } == true }
         if (!hasAnyFace) {
@@ -173,15 +179,15 @@ open class Multiface(
         }
         return updated
     }
-    
+
     override fun ticksRandomly(state: NovaBlockState): Boolean = randomSpreadChance > 0.0
-    
+
     override fun handleRandomTick(block: Block, state: NovaBlockState) {
         if (randomSpreadChance <= 0.0 || Random.nextDouble() >= randomSpreadChance)
             return
         trySpread(block, state)
     }
-    
+
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         if (!bonemealSpread)
             return InteractionResult.Pass
@@ -197,7 +203,7 @@ open class Multiface(
         block.world.sendGameEvent(player, GameEvent.BLOCK_CHANGE, Vector(block.x, block.y, block.z))
         return InteractionResult.Success(swing = true, action = ItemAction.Consume(1))
     }
-    
+
     private fun trySpread(sourceBlock: Block, sourceState: NovaBlockState): Boolean {
         // 1. Try adding an unoccupied sturdy face inside the same block
         for (face in supportedFaces.shuffled()) {
@@ -219,7 +225,11 @@ open class Multiface(
                         for (f in supportedFaces) propertyForFace(f)?.let { this[it] = false }
                         this[prop] = true
                         if (waterloggable) {
-                            this[WATERLOGGED] = targetBlock.world.getFluidData(targetBlock.x, targetBlock.y, targetBlock.z).fluidType == Fluid.WATER
+                            this[WATERLOGGED] = targetBlock.world.getFluidData(
+                                targetBlock.x,
+                                targetBlock.y,
+                                targetBlock.z
+                            ).fluidType == Fluid.WATER
                         }
                     }
                     return commitSpread(sourceBlock, targetBlock, fresh)
@@ -228,7 +238,7 @@ open class Multiface(
         }
         return false
     }
-    
+
     private fun commitSpread(sourceBlock: Block, targetBlock: Block, targetData: BlockData): Boolean {
         if (fireSpreadEvent) {
             val event = BlockSpreadEvent(targetBlock, sourceBlock, targetBlock.state.apply { blockData = targetData })
@@ -241,18 +251,19 @@ open class Multiface(
         }
         return true
     }
-    
+
     private fun isFaceSturdyForAttachment(block: Block, attachFace: BlockFace): Boolean {
         val host = block.getRelative(attachFace)
         val nmsDir = CraftBlock.blockFaceToNotch(attachFace.oppositeFace) ?: return false
         return host.blockData.nmsBlockState.isFaceSturdy(host.world.serverLevel, host.nmsPos, nmsDir, SupportType.FULL)
     }
-    
+
     companion object : Multiface() {
-        
+
         private val HORIZONTAL_FACES = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-        private val ALL_FACES = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)
-        
+        private val ALL_FACES =
+            listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN)
+
         fun propertyForFace(face: BlockFace): BooleanProperty? = when (face) {
             BlockFace.NORTH -> NORTH
             BlockFace.EAST -> EAST
@@ -262,12 +273,26 @@ open class Multiface(
             BlockFace.DOWN -> DOWN
             else -> null
         }
-        
+
+        /**
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` using
+         * shared zero-worldgen plant colliders (`dead_tube_coral[waterlogged=true]` when
+         * waterlogged, `torchflower_crop[age=0]` otherwise) so natural cave `glow_lichen` is
+         * never stolen.
+         */
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            if (getPropertyValueOrNull(WATERLOGGED) == true) {
+                SharedPlantColliders.deadCoralWaterlogged()
+            } else {
+                SharedPlantColliders.torchflowerCropYoung()
+            }
+        }
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping all
-         * active faces and `waterlogged` onto [baseBlock] (defaulting to [BlockTypeEntries.GLOW_LICHEN]).
+         * active faces and `waterlogged` onto [baseBlock].
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.GLOW_LICHEN): BlockSelectorScope.() -> BlockData = {
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             val data = baseBlock.get().createBlockData()
             if (data is MultipleFacing) {
                 for (face in ALL_FACES) {
@@ -282,7 +307,7 @@ open class Multiface(
             }
             data
         }
-        
+
     }
-    
+
 }

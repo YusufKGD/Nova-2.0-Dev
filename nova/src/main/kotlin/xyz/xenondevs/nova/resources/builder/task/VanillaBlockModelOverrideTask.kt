@@ -29,15 +29,16 @@ import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelProvide
  * Hides selected vanilla block state models and displays them using entities.
  */
 class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : PackTask {
-    
+
     override val stage = BuildStage.POST_WORLD
     override val runsAfter = setOf(BlockModelTask::class)
-    override val runsBefore = setOf(BlockStateContent.Write::class, ModelContent.Write::class, ItemModelContent.Write::class)
-    
+    override val runsBefore =
+        setOf(BlockStateContent.Write::class, ModelContent.Write::class, ItemModelContent.Write::class)
+
     private val blockStateContent by builder.getBuildDataLazily<BlockStateContent>()
     private val modelContent by builder.getBuildDataLazily<ModelContent>()
     private val itemModelContent by builder.getBuildDataLazily<ItemModelContent>()
-    
+
     override suspend fun run() {
         ResourceLookups.vanillaBlockModel = buildMap {
             for ([blockType, states] in findStatesToHide()) {
@@ -55,7 +56,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             }
         }
     }
-    
+
     /**
      * Finds all block states that were requested to be hidden.
      */
@@ -64,7 +65,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             .asSequence()
             .filterIsInstance<BackingStateBlockModelProvider>()
             .mapTo(HashSet()) { ProtoBlockState(it.info.blockType, it.info.vanillaBlockState.toPropertyStringMap()) }
-        
+
         fun tryAddState(blockData: org.bukkit.block.data.BlockData) {
             val blockType = blockData.blockType
             if (blockType.key.namespace() != "minecraft") {
@@ -78,7 +79,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             }
             getOrPut(blockType, ::HashSet) += proto
         }
-        
+
         // 1. Explicit entity-backed and hybrid blocks with eraseSelectedVanillaModels = true
         for ([layout, _, states] in BlockModelTask.requests.values) {
             val stateSelector: (BlockSelectorScope.() -> org.bukkit.block.data.BlockData)
@@ -90,14 +91,14 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
                     stateSelector = layout.stateSelector
                     filter = { true }
                 }
-                
+
                 is BlockModelLayout.Hybrid -> {
                     if (!layout.eraseSelectedVanillaModels)
                         continue
                     stateSelector = layout.stateSelector
                     filter = { scope -> !layout.useStateBacked(scope) }
                 }
-                
+
                 else -> continue
             }
             for (protoState in states) {
@@ -107,13 +108,13 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
                 tryAddState(stateSelector(scope))
             }
         }
-        
+
         // 2. Real-first state-backed / shaped-backed blocks that overflowed into state-stealing fallbacks
         for (fallbackProvider in BlockModelTask.stolenFallbackProviders) {
             tryAddState(fallbackProvider.get())
         }
     }
-    
+
     /**
      * Expands partial variants of [blockType] to exact states and retains multipart cases.
      */
@@ -123,7 +124,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             builder.logger.warn("Cannot hide models of ${blockType.key.asString()}: missing block state definition")
             return null
         }
-        
+
         val variants = LinkedHashMap<BlockStateDefinition.Variant, List<BlockStateDefinition.Model>>()
         for (state in blockType.nmsBlock.stateDefinition.possibleStates) {
             val properties = state.toPropertyStringMap()
@@ -138,7 +139,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
         }
         return definition.copy(variants = variants)
     }
-    
+
     /**
      * Creates matching [DisplayEntityBlockModelProvider]s for [selectedModels].
      */
@@ -166,15 +167,17 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
                 DisplayEntityBlockModelData.Model(itemId, Matrix4f(transform))
             }
         } else []
-        DisplayEntityBlockModelProvider(DisplayEntityBlockModelData(
-            waterlogged = state.properties["waterlogged"] == "true",
-            models = models,
-            colliderProvider = provider(state.toBlockData()),
-            extraColliders = [],
-            extraHitboxes = []
-        ))
+        DisplayEntityBlockModelProvider(
+            DisplayEntityBlockModelData(
+                waterlogged = state.properties["waterlogged"] == "true",
+                models = models,
+                colliderProvider = provider(state.toBlockData()),
+                extraColliders = [],
+                extraHitboxes = []
+            )
+        )
     }
-    
+
     /**
      * Writes empty models for [states] while preserving the other models in [definition].
      */
@@ -183,16 +186,40 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
         definition: BlockStateDefinition,
         states: Set<ProtoBlockState>
     ) {
-        val variants = definition.variants.toMutableMap()
+        val hiddenModels = LinkedHashMap<BlockStateDefinition.Variant, BlockStateDefinition.Model>()
         for ((properties) in states) {
             // TODO: Make particles invisible & move server-side
             val parent = definition.getModels(properties).firstOrNull()?.firstOrNull()?.model
-            val hiddenModel = BlockStateDefinition.Model(modelContent.getOrPutGenerated(Model(parent = parent, elements = [])))
+            val hiddenModel =
+                BlockStateDefinition.Model(modelContent.getOrPutGenerated(Model(parent = parent, elements = [])))
             modelContent.rememberUsage(hiddenModel.model)
-            variants[BlockStateDefinition.Variant(properties)] = [hiddenModel]
+            hiddenModels[BlockStateDefinition.Variant(properties)] = hiddenModel
         }
+        val allStates = blockType.nmsBlock.stateDefinition.possibleStates.map { it.toPropertyStringMap() }
         blockStateContent[ResourcePath.of(ResourceType.BlockStateDefinition, blockType.key)] =
-            definition.copy(variants = variants)
+            applyHiddenVariants(definition, hiddenModels, allStates)
     }
-    
+
+    internal companion object {
+
+        internal fun applyHiddenVariants(
+            definition: BlockStateDefinition,
+            hiddenModels: Map<BlockStateDefinition.Variant, BlockStateDefinition.Model>,
+            allStates: Collection<Map<String, String>>
+        ): BlockStateDefinition {
+            val variants = definition.variants.toMutableMap()
+            for ([variant, model] in hiddenModels) {
+                variants[variant] = [model]
+            }
+            val coversAllStates = allStates.isNotEmpty() && allStates.all { props ->
+                BlockStateDefinition.Variant(props) in variants
+            }
+            return definition.copy(
+                variants = variants,
+                multipart = if (coversAllStates) [] else definition.multipart
+            )
+        }
+
+    }
+
 }

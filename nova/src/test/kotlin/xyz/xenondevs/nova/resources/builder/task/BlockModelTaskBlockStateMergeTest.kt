@@ -149,4 +149,49 @@ class BlockModelTaskBlockStateMergeTest {
         assertEquals(mapOf(assignedVariant to listOf(custom)), merged.variants)
     }
 
+    @Test
+    fun `applyHiddenVariants clears multipart when every possible state is covered`() {
+        val mpCase = BlockStateDefinition.MultipartCase(
+            condition = BlockStateDefinition.MultipartCase.Condition.State(mapOf("north" to setOf("true"))),
+            apply = listOf(model("block/glow_lichen"))
+        )
+        val def = BlockStateDefinition(multipart = listOf(mpCase))
+        val hidden = customModel("block/empty_hidden")
+        val allStates = listOf(
+            mapOf("north" to "false"),
+            mapOf("north" to "true")
+        )
+        val hiddenModels = allStates.associate { BlockStateDefinition.Variant(it) to hidden }
+
+        val updated = VanillaBlockModelOverrideTask.applyHiddenVariants(def, hiddenModels, allStates)
+
+        assertTrue(updated.multipart.isEmpty())
+        assertEquals(2, updated.variants.size)
+        assertEquals(listOf(hidden), updated.variants[BlockStateDefinition.Variant(mapOf("north" to "false"))])
+        assertEquals(listOf(hidden), updated.variants[BlockStateDefinition.Variant(mapOf("north" to "true"))])
+    }
+
+    @Test
+    fun `applyHiddenVariants preserves multipart when only a subset of states is hidden`() {
+        val mpCase = BlockStateDefinition.MultipartCase(
+            condition = BlockStateDefinition.MultipartCase.Condition.State(mapOf("north" to setOf("true"))),
+            apply = listOf(model("block/crimson_fence_side"))
+        )
+        val def = BlockStateDefinition(multipart = listOf(mpCase))
+        val hidden = customModel("block/empty_hidden")
+        val allStates = listOf(
+            mapOf("north" to "false"),
+            mapOf("north" to "true")
+        )
+        val hiddenModels = mapOf(
+            BlockStateDefinition.Variant(mapOf("north" to "true")) to hidden
+        )
+
+        val updated = VanillaBlockModelOverrideTask.applyHiddenVariants(def, hiddenModels, allStates)
+
+        assertEquals(listOf(mpCase), updated.multipart)
+        assertEquals(1, updated.variants.size)
+        assertEquals(listOf(hidden), updated.variants[BlockStateDefinition.Variant(mapOf("north" to "true"))])
+    }
+
 }

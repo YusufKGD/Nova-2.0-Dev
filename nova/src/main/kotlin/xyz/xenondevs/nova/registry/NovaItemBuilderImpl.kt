@@ -35,9 +35,9 @@ import xyz.xenondevs.nova.world.item.behavior.ItemBehaviorHolder
 internal class NovaItemBuilderImpl(
     override val entry: RegistryEntry.Paper<ItemType>
 ) : NovaItemBuilder, RegistryElementBuilder.RerunnableVanilla<ItemType, Item> {
-    
+
     private val key: Key = entry.key
-    
+
     private val explicitTags = mutableProvider<Set<RegistryEntrySet.Paper.Tag<ItemType>>>(emptySet())
     private val _configId = uninitializedProvider<String>()
     private val _style = uninitializedProvider<Style>()
@@ -49,22 +49,23 @@ internal class NovaItemBuilderImpl(
     private val _isHidden = uninitializedProvider<Boolean>()
     private val _block = uninitializedProvider<RegistryEntry.Paper<BlockType>?>()
     private val _tooltipStyle = uninitializedProvider<RegistryEntry.Nova<TooltipStyle>?>()
-    
+
     private val _config = _configId.map(CONFIGS::get)
     private val _behaviors = combinedProvider(
         _name, _style, _lore, _tooltipStyle, _maxStackSize, _isHidden, _behaviorHolders, _block, _config
     ) { name, style, lore, tooltipStyle, maxStackSize, isHidden, behaviorHolders, block, config ->
         buildList {
             this += DefaultItemBehavior(key, name, style, lore, tooltipStyle, maxStackSize, isHidden)
-            if (block != null)
-                this += BlockItemBehavior(block)
-            
+
             for (holder in behaviorHolders) {
                 this += when (holder) {
                     is ItemBehavior -> holder
                     is ItemBehaviorFactory<*> -> holder.create(entry, config)
                 }
             }
+
+            if (block != null)
+                this += BlockItemBehavior(block)
         }
     }
     override val tags = combinedProvider(_behaviors, explicitTags) { behaviors, explicitTags ->
@@ -72,7 +73,7 @@ internal class NovaItemBuilderImpl(
             tagSets.flatMapTo(HashSet()) { it } + explicitTags
         }
     }.flatten()
-    
+
     private var configId: String by _configId
     private var style: Style by _style
     private var name: Component? by _name
@@ -83,10 +84,10 @@ internal class NovaItemBuilderImpl(
     private var isHidden: Boolean by _isHidden
     private var block: RegistryEntry.Paper<BlockType>? by _block
     private var tooltipStyle: RegistryEntry.Nova<TooltipStyle>? by _tooltipStyle
-    
+
     private var configureDefinition: ItemModelDefinitionBuilder<ItemModelSelectorScope>.() -> Unit =
         ItemModelDefinitionBuilder.DEFAULT_CONFIGURE_ITEM_MODEL_SELECTOR
-    
+
     override fun reset() {
         _configId.set(key.asString())
         _style.set(Style.empty())
@@ -100,7 +101,7 @@ internal class NovaItemBuilderImpl(
         _tooltipStyle.set(null)
         explicitTags.set(emptySet())
     }
-    
+
     override fun block(block: RegistryEntry.Paper<BlockType>) {
         blockItems.getOrPut(block) { mutableProvider(null) }.set(entry)
         this.block = block
@@ -108,12 +109,14 @@ internal class NovaItemBuilderImpl(
         name(Component.translatable("block.${block.key.namespace()}.${block.key.value()}"))
         modelDefinition {
             val [layout, defaultState] = BlockModelTask.requests[block]!!
-            
+
             val modelContent = resourcePackBuilder.getBuildData<ModelContent>()
             val scope = BlockModelSelectorScope(defaultState, resourcePackBuilder, modelContent)
-            
+
             model = when (layout) {
                 is BlockModelLayout.StateBacked -> buildModel { layout.modelSelector(scope) }
+                is BlockModelLayout.DynamicStateBacked -> buildModel { layout.modelSelector(scope) }
+                is BlockModelLayout.ShapedBacked -> buildModel { layout.modelSelector(scope) }
                 is BlockModelLayout.SimpleEntityBacked -> buildModel { layout.modelSelector(scope) }
                 is BlockModelLayout.Hybrid -> buildModel { layout.modelSelector(scope) }
                 is BlockModelLayout.ItemEntityBacked -> {
@@ -126,77 +129,77 @@ internal class NovaItemBuilderImpl(
                     layout.definitionConfigurator(builder)
                     builder.build().model
                 }
-                
-                else -> buildModel { defaultModel }
+
+                is BlockModelLayout.ModelLess -> buildModel { defaultModel }
             }
         }
     }
-    
+
     override fun tags(vararg tags: RegistryEntrySet.Paper.Tag<ItemType>) {
         this.explicitTags.set(this.explicitTags.get() + tags)
     }
-    
+
     override fun config(name: String) {
         this.configId = key.namespace() + ":" + name
     }
-    
+
     override fun rawConfig(id: String) {
         this.configId = id
     }
-    
+
     override fun style(style: Style) {
         this.style = style
     }
-    
+
     @JvmName("nameNullable")
     override fun name(name: Component?) {
         this.name = name
     }
-    
+
     override fun lore(vararg lines: Component) {
         this.lore += lines.map { it.withoutPreFormatting() }
     }
-    
+
     override fun maxStackSize(maxStackSize: Int) {
         if (maxStackSize > 99)
             throw IllegalArgumentException("Max stack size cannot exceed 99")
-        
+
         this.maxStackSize = maxStackSize
     }
-    
+
     override fun behaviors(vararg itemBehaviors: ItemBehaviorHolder) {
         this.behaviorHolders += itemBehaviors
     }
-    
+
     @JvmName("craftingRemainingItemItemType")
     override fun craftingRemainingItem(item: RegistryEntry.Paper<ItemType>) {
         craftingRemainingItem = item
     }
-    
+
     override fun hidden(hidden: Boolean) {
         this.isHidden = hidden
     }
-    
+
     override fun tooltipStyle(tooltipStyle: RegistryEntry.Nova<TooltipStyle>) {
         this.tooltipStyle = tooltipStyle
     }
-    
+
     override fun modelDefinition(itemModelDefinition: ItemModelDefinitionBuilder<ItemModelSelectorScope>.() -> Unit) {
         this.configureDefinition = itemModelDefinition
     }
-    
+
     override fun prepareBuild() {
         ItemModelContent.request(entry, configureDefinition)
     }
-    
+
     override fun build(lookup: RegistryOps.RegistryInfoLookup): Item {
         return NovaItem(entry, _behaviors, _craftingRemainingItem, _isHidden, _block, _config)
     }
-    
+
     companion object {
-        
+
         val blockItems = HashMap<RegistryEntry.Paper<BlockType>, MutableProvider<RegistryEntry.Paper<ItemType>?>>()
-        
+
     }
-    
+
 }
