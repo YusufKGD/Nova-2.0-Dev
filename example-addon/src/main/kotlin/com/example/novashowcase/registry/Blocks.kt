@@ -377,7 +377,7 @@ object Blocks {
             flammable(30, 60, ignitedByLava = true)
             sounds(SoundGroup.GRASS)
             stateBacked(BackingStateCategory.LEAVES) {
-                createCubeModel("block/palm_leaves")
+                createLeavesModel("block/palm_leaves")
             }
         }
 
@@ -724,7 +724,11 @@ object Blocks {
         sounds(SoundGroup.CROP)
         stateBacked(categorySelector = Crop.backingCategories(ageProperty = { AGE_4 })) {
             val stage = ((getPropertyValueOrNull(AGE_4) ?: 0) + 1).coerceIn(1, 5)
-            createCropModel("block/pineapple_plant_stage$stage")
+            if (stage <= 3) {
+                createCrossModel("block/pineapple_plant_stage$stage")
+            } else {
+                getModel("novashowcase:block/pineapple_plant_stage$stage")
+            }
         }
     }
 
@@ -817,7 +821,7 @@ object Blocks {
                 onLava = true,
                 allowIce = false,
                 stackable = true,
-                allowedSoilTags = setOf(BlockTags.SAND, BlockTags.BASE_STONE_NETHER, BlockTags.DIRT)
+                allowedSoilTags = setOf(BlockTags.SAND, BlockTags.BASE_STONE_NETHER, BlockTags.SUBSTRATE_OVERWORLD)
             ),
             VerticalCrop(maxHeight = 3, bonemealGrow = true, contactDamage = 1.0),
             BlockDrops

@@ -1,0 +1,61 @@
+{
+	"ambientocclusion": false,
+	"textures": {
+		"0": "novashowcase:block/pineapple_plant_stage4",
+		"particle": "novashowcase:block/pineapple_plant_stage4"
+	},
+	"elements": [
+		{
+			"from": [0.8, 0, 8],
+			"to": [15.2, 16, 8],
+			"shade": false,
+			"rotation": {"angle": 45, "axis": "y", "origin": [8, 8, 8], "rescale": true},
+			"faces": {
+				"north": {"uv": [0, 0, 8, 8], "texture": "#0"},
+				"south": {"uv": [0, 0, 8, 8], "texture": "#0"}
+			}
+		},
+		{
+			"from": [0.8, 0, 8],
+			"to": [15.2, 16, 8],
+			"shade": false,
+			"rotation": {"angle": -45, "axis": "y", "origin": [8, 8, 8], "rescale": true},
+			"faces": {
+				"north": {"uv": [0, 0, 8, 8], "texture": "#0"},
+				"south": {"uv": [0, 0, 8, 8], "texture": "#0"}
+			}
+		},
+		{
+			"from": [5.5, 2, 5.5],
+			"to": [10.5, 8, 10.5],
+			"faces": {
+				"north": {"uv": [5.5, 8, 8, 11], "texture": "#0"},
+				"east": {"uv": [5.5, 8, 8, 11], "texture": "#0"},
+				"south": {"uv": [5.5, 8, 8, 11], "texture": "#0"},
+				"west": {"uv": [5.5, 8, 8, 11], "texture": "#0"},
+				"up": {"uv": [8, 5.5, 10.5, 8], "texture": "#0"},
+				"down": {"uv": [8, 8, 10.5, 10.5], "texture": "#0"}
+			}
+		},
+		{
+			"from": [5, 8, 8],
+			"to": [11, 14, 8],
+			"shade": false,
+			"rotation": {"angle": 45, "axis": "y", "origin": [8, 8, 8], "rescale": true},
+			"faces": {
+				"north": {"uv": [8, 1, 11, 4], "texture": "#0"},
+				"south": {"uv": [8, 1, 11, 4], "texture": "#0"}
+			}
+		},
+		{
+			"from": [5, 8, 8],
+			"to": [11, 14, 8],
+			"shade": false,
+			"rotation": {"angle": -45, "axis": "y", "origin": [8, 8, 8], "rescale": true},
+			"faces": {
+				"north": {"uv": [8, 1, 11, 4], "texture": "#0"},
+				"south": {"uv": [8, 1, 11, 4], "texture": "#0"}
+			}
+		}
+	]
+}

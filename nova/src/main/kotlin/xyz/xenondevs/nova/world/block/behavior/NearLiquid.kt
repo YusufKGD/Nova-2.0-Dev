@@ -53,36 +53,36 @@ open class NearLiquid(
     private val onLava: Boolean = false,
     private val allowIce: Boolean = true,
     private val stackable: Boolean = true,
-    private val allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.DIRT, BlockTags.SAND),
+    private val allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_SUGAR_CANE),
     private val allowedSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = emptySet(),
     private val offsets: List<Triple<Int, Int, Int>> = DEFAULT_NEAR_LIQUID_OFFSETS
 ) : BlockBehavior {
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean =
         canSurvive(block, data)
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val below = block.getRelative(BlockFace.DOWN)
         if (stackable && (below.blockData as? NovaBlockState)?.blockType == state.blockType)
             return true
-        
+
         if (!isValidSoil(below))
             return false
-        
+
         val level = block.world.serverLevel
         for ([dx, dy, dz] in offsets) {
             val checkBlock = block.getRelative(dx, dy, dz)
             val fluid = level.getFluidState(checkBlock.nmsPos).type
             val nmsBlock = checkBlock.blockData.nmsBlockState
             val hasWater = fluid == Fluids.WATER || fluid == Fluids.FLOWING_WATER ||
-                (allowIce && (nmsBlock.`is`(Blocks.FROSTED_ICE) || nmsBlock.`is`(Blocks.ICE)))
+                    (allowIce && (nmsBlock.`is`(Blocks.FROSTED_ICE) || nmsBlock.`is`(Blocks.ICE)))
             val hasLava = fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA
             if ((onWater && hasWater) || (onLava && hasLava))
                 return true
         }
         return false
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -95,7 +95,7 @@ open class NearLiquid(
         }
         return state
     }
-    
+
     private fun isValidSoil(soil: Block): Boolean {
         val nmsState = soil.blockData.nmsBlockState
         if (nmsState.isAir)
@@ -106,12 +106,12 @@ open class NearLiquid(
             return true
         return allowedSoilBlocks.any { nmsState.`is`(it.get().nmsBlock) }
     }
-    
+
     companion object : NearLiquid() {
-        
+
         val DEFAULT_OFFSETS: List<Triple<Int, Int, Int>>
             get() = DEFAULT_NEAR_LIQUID_OFFSETS
-        
+
     }
-    
+
 }

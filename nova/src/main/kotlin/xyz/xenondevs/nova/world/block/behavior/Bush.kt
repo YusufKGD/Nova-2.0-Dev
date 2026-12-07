@@ -29,7 +29,7 @@ import xyz.xenondevs.nova.world.block.blockType
 
 /**
  * Reusable base behavior for ground-anchored plants, flowers, bushes, saplings, and crops:
- * - Restricts placement and survival to valid soil below (defaulting to `minecraft:dirt` and farmland)
+ * - Restricts placement and survival to valid soil below (defaulting to `minecraft:supports_vegetation`)
  * - Breaks cleanly to air with break effects when the supporting soil is removed
  * - Washes away when flowing fluids enter (`FluidFlowMode.BREAK`)
  * - Allows entities to pathfind through when non-solid
@@ -43,7 +43,7 @@ import xyz.xenondevs.nova.world.block.blockType
  * @param customSoilCheck Optional extra predicate tested against the supporting soil [Block].
  */
 open class Bush(
-    private val allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.DIRT),
+    private val allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_VEGETATION),
     private val allowedSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = setOf(BlockTypeEntries.FARMLAND),
     private val requireFarmland: Boolean = false,
     private val stackable: Boolean = false,
@@ -51,16 +51,16 @@ open class Bush(
     private val blacklistMode: Boolean = false,
     private val customSoilCheck: ((Block) -> Boolean)? = null
 ) : BlockBehavior {
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.BREAK }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
         type == PathComputationType.AIR
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean =
         canSurvive(block, data)
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val below = block.getRelative(BlockFace.DOWN)
         if (stackable) {
@@ -84,7 +84,7 @@ open class Bush(
         }
         return isValidSoil(below)
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -94,7 +94,7 @@ open class Bush(
         val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
         if (direction == BlockFace.DOWN) {
             val stackedOnSelf = stackable &&
-                (neighborState as? NovaBlockState)?.blockType == state.blockType
+                    (neighborState as? NovaBlockState)?.blockType == state.blockType
             if (!stackedOnSelf && !isValidSoilData(neighborState) && customSoilCheck?.invoke(neighbor) != true) {
                 BlockUtils.playBreakEffects(state, block, null)
                 return BlockType.AIR.createBlockData()
@@ -102,24 +102,24 @@ open class Bush(
         }
         return state
     }
-    
+
     protected open fun isValidSoil(soilBlock: Block): Boolean {
         if (customSoilCheck != null)
             return customSoilCheck.invoke(soilBlock)
         return isValidSoilData(soilBlock.blockData)
     }
-    
+
     protected open fun isValidSoilData(soilData: BlockData): Boolean {
         val nmsState = soilData.nmsBlockState
         if (requireFarmland)
             return nmsState.`is`(Blocks.FARMLAND)
         val matched = allowedSoilTags.any { nmsState.`is`(it) } ||
-            allowedSoilBlocks.any { nmsState.`is`(it.get().nmsBlock) }
+                allowedSoilBlocks.any { nmsState.`is`(it.get().nmsBlock) }
         return if (blacklistMode) !matched && !nmsState.isAir else matched
     }
-    
+
     companion object : Bush() {
-        
+
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using the shared grown `torchflower_crop[age=1]` collider (`6x10x6`, centered, zero XZ jitter).
@@ -127,7 +127,7 @@ open class Bush(
         fun collider(): BlockSelectorScope.() -> BlockData = {
             SharedPlantColliders.torchflowerCropGrown()
         }
-        
+
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using an explicit vanilla [baseBlock].
@@ -135,7 +135,7 @@ open class Bush(
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
-        
+
     }
-    
+
 }

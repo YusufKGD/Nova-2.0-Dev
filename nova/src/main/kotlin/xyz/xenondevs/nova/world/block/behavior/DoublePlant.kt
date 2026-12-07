@@ -52,7 +52,7 @@ import xyz.xenondevs.nova.world.item.ItemAction
  * - Automatically adds [DOUBLE_BLOCK_HALF]
  */
 open class DoublePlant(
-    allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.DIRT),
+    allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_VEGETATION),
     allowedSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = setOf(BlockTypeEntries.FARMLAND),
     requireFarmland: Boolean = false,
     private val bonemealClone: Boolean = false
@@ -61,10 +61,10 @@ open class DoublePlant(
     allowedSoilBlocks = allowedSoilBlocks,
     requireFarmland = requireFarmland
 ) {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(DOUBLE_BLOCK_HALF)
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         if (block.y >= block.world.maxHeight - 1)
             return false
@@ -73,7 +73,7 @@ open class DoublePlant(
             return false
         return super.canPlace(block, data, ctx)
     }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
             val below = block.getRelative(BlockFace.DOWN).blockData as? NovaBlockState ?: return false
@@ -81,13 +81,17 @@ open class DoublePlant(
         }
         return super.canSurvive(block, state)
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         return state.clone().apply {
             this[DOUBLE_BLOCK_HALF] = Bisected.Half.BOTTOM
         }
     }
-    
+
     override fun handlePlace(block: Block, state: NovaBlockState, ctx: Context<BlockPlace>) {
         if (state[DOUBLE_BLOCK_HALF] != Bisected.Half.BOTTOM)
             return
@@ -96,7 +100,7 @@ open class DoublePlant(
         }
         block.getRelative(BlockFace.UP).setBlockData(upper, true)
     }
-    
+
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
         if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
             val below = block.getRelative(BlockFace.DOWN)
@@ -106,7 +110,7 @@ open class DoublePlant(
             }
         }
     }
-    
+
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         if (!bonemealClone)
             return InteractionResult.Pass
@@ -118,10 +122,14 @@ open class DoublePlant(
         block.world.dropItemNaturally(loc, drop)
         block.world.spawnParticle(Particle.HAPPY_VILLAGER, loc, 10, 0.35, 0.35, 0.35, 0.0)
         block.world.playSound(loc, "minecraft:item.bone_meal.use", SoundCategory.BLOCKS, 1.0f, 1.0f)
-        block.world.sendGameEvent(ctx[BlockInteract.SOURCE_PLAYER], GameEvent.BLOCK_CHANGE, Vector(block.x, block.y, block.z))
+        block.world.sendGameEvent(
+            ctx[BlockInteract.SOURCE_PLAYER],
+            GameEvent.BLOCK_CHANGE,
+            Vector(block.x, block.y, block.z)
+        )
         return InteractionResult.Success(swing = true, action = ItemAction.Consume(1))
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -142,9 +150,9 @@ open class DoublePlant(
         }
         return state
     }
-    
+
     companion object : DoublePlant() {
-        
+
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using the shared grown `torchflower_crop[age=1]` collider (`6x10x6`, centered, zero XZ jitter).
@@ -152,7 +160,7 @@ open class DoublePlant(
         fun collider(): BlockSelectorScope.() -> BlockData = {
             SharedPlantColliders.torchflowerCropGrown()
         }
-        
+
         /**
          * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using an explicit vanilla [baseBlock].
@@ -160,7 +168,7 @@ open class DoublePlant(
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
-        
+
     }
-    
+
 }

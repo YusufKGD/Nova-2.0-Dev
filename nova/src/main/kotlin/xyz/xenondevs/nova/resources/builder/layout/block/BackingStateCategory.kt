@@ -157,9 +157,10 @@ enum class BackingStateCategory(
      */
     LEAVES(
         fallbackCollider = BlockTypeEntries.BARRIER,
-        OakLeavesBackingStateConfig, SpruceLeavesBackingStateConfig, BirchLeavesBackingStateConfig,
-        JungleLeavesBackingStateConfig, AcaciaLeavesBackingStateConfig, DarkOakLeavesBackingStateConfig,
-        MangroveLeavesBackingStateConfig, AzaleaLeavesBackingStateConfig, FloweringAzaleaLeavesBackingStateConfig,
+        OakLeavesBackingStateConfig, JungleLeavesBackingStateConfig, AcaciaLeavesBackingStateConfig,
+        DarkOakLeavesBackingStateConfig, MangroveLeavesBackingStateConfig,
+        SpruceLeavesBackingStateConfig, BirchLeavesBackingStateConfig,
+        AzaleaLeavesBackingStateConfig, FloweringAzaleaLeavesBackingStateConfig,
         CherryLeavesBackingStateConfig, PaleOakLeavesBackingStateConfig,
         RedPoplarLeavesBackingStateConfig, OrangePoplarLeavesBackingStateConfig, YellowPoplarLeavesBackingStateConfig
     ),

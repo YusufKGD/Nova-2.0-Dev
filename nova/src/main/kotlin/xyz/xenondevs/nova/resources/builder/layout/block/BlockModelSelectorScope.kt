@@ -21,27 +21,28 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 open class BlockSelectorScope internal constructor(
     private val blockState: ProtoBlockState
 ) {
-    
+
     /**
      * Checks whether the current block state has the given [property].
      */
     fun hasProperty(property: BlockStateProperty<*>): Boolean =
         property.name in blockState.properties
-    
+
     /**
      * Gets the value of the given [property] of the current block state or
      * null if the current block state does not have the given [property].
      */
     fun <T : Comparable<T>> getPropertyValueOrNull(property: BlockStateProperty<T>): T? =
         blockState[property]
-    
+
     /**
      * Gets the value of the given [property] of the current block state or
      * throws an exception if the current block state does not have the given [property].
      */
     fun <T : Comparable<T>> getPropertyValueOrThrow(property: BlockStateProperty<T>): T =
-        getPropertyValueOrNull(property) ?: throw IllegalArgumentException("$blockState does not have property $property")
-    
+        getPropertyValueOrNull(property)
+            ?: throw IllegalArgumentException("$blockState does not have property $property")
+
 }
 
 class BlockModelSelectorScope internal constructor(
@@ -49,12 +50,12 @@ class BlockModelSelectorScope internal constructor(
     val resourcePackBuilder: ResourcePackBuilder,
     val modelContent: ModelContent
 ) : BlockSelectorScope(blockState), ModelSelectorScope {
-    
+
     /**
      * The ID of the block.
      */
     val id = blockState.entry.key
-    
+
     /**
      * The default model for this block under `namespace:block/name` or a new model
      * with parent `minecraft:block/cube_all` and `"all": "namespace:block/name"`.
@@ -64,7 +65,7 @@ class BlockModelSelectorScope internal constructor(
             ?.let(::ModelBuilder)
             ?: createCubeModel(ResourcePath(ResourceType.Texture, id.key().namespace(), "block/${id.key().value()}"))
     }
-    
+
     /**
      * Gets the model under the given [path] or throws an exception if it does not exist.
      */
@@ -72,13 +73,13 @@ class BlockModelSelectorScope internal constructor(
         modelContent[path]
             ?.let(::ModelBuilder)
             ?: throw IllegalArgumentException("Model ${path.asString()} does not exist")
-    
+
     /**
      * Gets the model under the given [path] after or throws an exception if it does not exist.
      */
     override fun getModel(path: String): ModelBuilder =
         getModel(ResourcePath.of(ResourceType.Model, path, id.key().namespace()))
-    
+
     /**
      * Rotates the builder based on the built-in facing and axis [BlockStateProperties][BlockStateProperty].
      */
@@ -109,19 +110,19 @@ class BlockModelSelectorScope internal constructor(
             Axis.Z -> rotateX(90.0, uvLock)
             else -> this
         }
-    
+
     // TODO: utility methods to generate cube models from textures
-    
+
     fun createCubeModel(all: String): ModelBuilder =
         createCubeModel(ResourcePath.of(ResourceType.Texture, all, id.key().namespace()))
-    
+
     fun createCubeModel(all: ResourcePath<ResourceType.Texture>): ModelBuilder = ModelBuilder(
         Model(
             parent = ResourcePath(ResourceType.Model, "minecraft", "block/cube_all"),
             textures = mapOf("all" to Model.Texture(all.asString()))
         )
     )
-    
+
     /**
      * Rotates a vanilla-oriented stair model (facing east, bottom half by default) according to
      * [DefaultBlockStateProperties.FACING_HORIZONTAL], [DefaultBlockStateProperties.HALF], and
@@ -131,7 +132,7 @@ class BlockModelSelectorScope internal constructor(
         val facing = getPropertyValueOrNull(DefaultBlockStateProperties.FACING_HORIZONTAL) ?: BlockFace.EAST
         val half = getPropertyValueOrNull(DefaultBlockStateProperties.HALF) ?: Bisected.Half.BOTTOM
         val shape = getPropertyValueOrNull(DefaultBlockStateProperties.STAIRS_SHAPE) ?: BukkitStairs.Shape.STRAIGHT
-        
+
         val x = if (half == Bisected.Half.TOP) 180.0 else 0.0
         val baseY = when (facing) {
             BlockFace.EAST -> 0
@@ -146,19 +147,19 @@ class BlockModelSelectorScope internal constructor(
             else -> 0
         }
         val mcY = (baseY + yOffset) % 360
-        
+
         if (x != 0.0) rotateX(x, uvLock)
         if (mcY != 0) rotateY(-mcY.toDouble(), uvLock)
         return this
     }
-    
+
     /**
      * Builds the appropriate straight, inner, or outer stair model using [all] as the texture
      * for top, bottom, and side faces, and rotates it for the current block state.
      */
     fun createStairsModel(all: String, uvLock: Boolean = true): ModelBuilder =
         createStairsModel(all, all, all, uvLock)
-    
+
     /**
      * Builds the appropriate straight, inner, or outer stair model using [top], [bottom], and [side]
      * textures (inheriting from `minecraft:block/stairs`, `minecraft:block/inner_stairs`, and
@@ -171,7 +172,7 @@ class BlockModelSelectorScope internal constructor(
             ResourcePath.of(ResourceType.Texture, side, id.key().namespace()),
             uvLock
         )
-    
+
     /**
      * Builds the appropriate straight, inner, or outer stair model using [top], [bottom], and [side]
      * texture paths and rotates it for the current block state.
@@ -199,14 +200,14 @@ class BlockModelSelectorScope internal constructor(
             )
         ).rotatedStairs(uvLock)
     }
-    
+
     /**
      * Builds an unrotated straight stair model (`minecraft:block/stairs`, facing east) suitable for
      * item/GUI display matching vanilla stair items.
      */
     fun createStairsInventoryModel(all: String): ModelBuilder =
         createStairsInventoryModel(all, all, all)
-    
+
     /**
      * Builds an unrotated straight stair model (`minecraft:block/stairs`, facing east) using
      * [top], [bottom], and [side] textures, suitable for item/GUI display matching vanilla stair items.
@@ -217,7 +218,7 @@ class BlockModelSelectorScope internal constructor(
             ResourcePath.of(ResourceType.Texture, bottom, id.key().namespace()),
             ResourcePath.of(ResourceType.Texture, side, id.key().namespace())
         )
-    
+
     /**
      * Builds an unrotated straight stair model (`minecraft:block/stairs`, facing east) using
      * [top], [bottom], and [side] texture paths, suitable for item/GUI display matching vanilla stair items.
@@ -236,7 +237,7 @@ class BlockModelSelectorScope internal constructor(
             )
         )
     )
-    
+
     /**
      * Selects between custom [straight], [inner], and [outer] stair models based on
      * [DefaultBlockStateProperties.STAIRS_SHAPE] and rotates the result for the current stair state.
@@ -255,13 +256,13 @@ class BlockModelSelectorScope internal constructor(
         }
         return getModel(path).rotatedStairs(uvLock)
     }
-    
+
     /**
      * Builds the appropriate bottom, top, or double slab model using [all] as the texture for all faces.
      */
     fun createSlabModel(all: String): ModelBuilder =
         createSlabModel(all, all, all)
-    
+
     /**
      * Builds the appropriate bottom (`minecraft:block/slab`), top (`minecraft:block/slab_top`), or
      * double (`minecraft:block/cube_bottom_top`) slab model based on [DefaultBlockStateProperties.SLAB_TYPE].
@@ -272,7 +273,7 @@ class BlockModelSelectorScope internal constructor(
             ResourcePath.of(ResourceType.Texture, bottom, id.key().namespace()),
             ResourcePath.of(ResourceType.Texture, side, id.key().namespace())
         )
-    
+
     /**
      * Builds the appropriate bottom, top, or double slab model using [top], [bottom], and [side]
      * texture paths based on [DefaultBlockStateProperties.SLAB_TYPE].
@@ -299,7 +300,7 @@ class BlockModelSelectorScope internal constructor(
             )
         )
     }
-    
+
     /**
      * Builds a rotated pillar model (`minecraft:block/cube_column`) with [end] and [side] textures,
      * rotated according to [DefaultBlockStateProperties.AXIS].
@@ -310,7 +311,7 @@ class BlockModelSelectorScope internal constructor(
             ResourcePath.of(ResourceType.Texture, side, id.key().namespace()),
             uvLock
         )
-    
+
     /**
      * Builds a rotated pillar model (`minecraft:block/cube_column`) with [end] and [side] texture paths,
      * rotated according to [DefaultBlockStateProperties.AXIS].
@@ -328,13 +329,13 @@ class BlockModelSelectorScope internal constructor(
             )
         )
     ).rotated(uvLock)
-    
+
     /**
      * Builds a crossed-plane plant/sapling model (`minecraft:block/cross`) using [texture].
      */
     fun createCrossModel(texture: String): ModelBuilder =
         createCrossModel(ResourcePath.of(ResourceType.Texture, texture, id.key().namespace()))
-    
+
     /**
      * Builds a crossed-plane plant/sapling model (`minecraft:block/cross`) using [texture].
      */
@@ -344,13 +345,13 @@ class BlockModelSelectorScope internal constructor(
             textures = mapOf("cross" to Model.Texture(texture.asString()))
         )
     )
-    
+
     /**
      * Builds a vanilla grid crop model (`minecraft:block/crop`) using [texture].
      */
     fun createCropModel(texture: String): ModelBuilder =
         createCropModel(ResourcePath.of(ResourceType.Texture, texture, id.key().namespace()))
-    
+
     /**
      * Builds a vanilla grid crop model (`minecraft:block/crop`) using [texture].
      */
@@ -360,5 +361,21 @@ class BlockModelSelectorScope internal constructor(
             textures = mapOf("crop" to Model.Texture(texture.asString()))
         )
     )
-    
+
+    /**
+     * Builds a biome-tinted leaves cube model (`minecraft:block/leaves`, `tintindex = 0`) using [texture].
+     */
+    fun createLeavesModel(texture: String): ModelBuilder =
+        createLeavesModel(ResourcePath.of(ResourceType.Texture, texture, id.key().namespace()))
+
+    /**
+     * Builds a biome-tinted leaves cube model (`minecraft:block/leaves`, `tintindex = 0`) using [texture].
+     */
+    fun createLeavesModel(texture: ResourcePath<ResourceType.Texture>): ModelBuilder = ModelBuilder(
+        Model(
+            parent = ResourcePath(ResourceType.Model, "minecraft", "block/leaves"),
+            textures = mapOf("all" to Model.Texture(texture.asString()))
+        )
+    )
+
 }

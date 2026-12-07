@@ -47,7 +47,7 @@ open class Stem(
     private val growthSpeedMultiplier: Double = 1.0,
     bonemealGrowthRange: IntRange = 2..5,
     requireFarmland: Boolean = true,
-    private val fruitSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.DIRT),
+    private val fruitSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_STEM_FRUIT),
     private val fruitSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = setOf(BlockTypeEntries.FARMLAND),
     private val fireGrowEvent: Boolean = true
 ) : Crop(
@@ -58,7 +58,7 @@ open class Stem(
     requireFarmland = requireFarmland,
     fireGrowEvent = fireGrowEvent
 ) {
-    
+
     constructor(
         fruitBlock: RegistryEntry.Paper<BlockType>,
         attachedStemBlock: RegistryEntry.Paper<BlockType>,
@@ -67,7 +67,7 @@ open class Stem(
         growthSpeedMultiplier: Double = 1.0,
         bonemealGrowthRange: IntRange = 2..5,
         requireFarmland: Boolean = true,
-        fruitSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.DIRT),
+        fruitSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_STEM_FRUIT),
         fruitSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = setOf(BlockTypeEntries.FARMLAND),
         fireGrowEvent: Boolean = true
     ) : this(
@@ -82,48 +82,49 @@ open class Stem(
         fruitSoilBlocks = fruitSoilBlocks,
         fireGrowEvent = fireGrowEvent
     )
-    
+
     private val fruitBlock: RegistryEntry.Paper<BlockType> by lazy(fruitBlockProvider)
     private val attachedStemBlock: RegistryEntry.Paper<BlockType> by lazy(attachedStemBlockProvider)
-    
+
     override fun ticksRandomly(state: NovaBlockState): Boolean = true
-    
+
     override fun handleRandomTick(block: Block, state: NovaBlockState) {
         val currentAge = state[ageProperty] ?: return
         if (currentAge < maxAge) {
             super.handleRandomTick(block, state)
             return
         }
-        
+
         if (block.lightLevel < minLightLevel)
             return
-        
+
         val speed = computeVanillaGrowthSpeed(block, state.blockType) * growthSpeedMultiplier
         if (speed <= 0.0)
             return
         val bound = (25.0 / speed).toInt().coerceAtLeast(1)
         if (Random.nextInt(bound) != 0)
             return
-        
+
         val dir = HORIZONTAL_FACES[Random.nextInt(HORIZONTAL_FACES.size)]
         val fruitPos = block.getRelative(dir)
         if (!fruitPos.isEmpty)
             return
-        
+
         val soilBelowFruit = fruitPos.getRelative(BlockFace.DOWN).blockData.nmsBlockState
         val validFruitSoil = fruitSoilTags.any { soilBelowFruit.`is`(it) } ||
-            fruitSoilBlocks.any { soilBelowFruit.`is`(it.get().nmsBlock) }
+                fruitSoilBlocks.any { soilBelowFruit.`is`(it.get().nmsBlock) }
         if (!validFruitSoil)
             return
-        
+
         val fruitData = fruitBlock.get().createBlockData()
         val attachedDefault = attachedStemBlock.get().createBlockData()
-        val attachedData: BlockData = if (attachedDefault is NovaBlockState && attachedDefault[FACING_HORIZONTAL] != null) {
-            attachedDefault.clone().apply { this[FACING_HORIZONTAL] = dir }
-        } else {
-            attachedDefault
-        }
-        
+        val attachedData: BlockData =
+            if (attachedDefault is NovaBlockState && attachedDefault[FACING_HORIZONTAL] != null) {
+                attachedDefault.clone().apply { this[FACING_HORIZONTAL] = dir }
+            } else {
+                attachedDefault
+            }
+
         if (fireGrowEvent) {
             val event = BlockGrowEvent(fruitPos, fruitPos.state.apply { blockData = fruitData })
             Bukkit.getPluginManager().callEvent(event)
@@ -135,11 +136,11 @@ open class Stem(
         }
         block.setBlockData(attachedData, true)
     }
-    
+
     companion object {
-        
+
         private val HORIZONTAL_FACES = arrayOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-        
+
         /**
          * Creates a per-state `categorySelector` assigning young stem stages to
          * [BackingStateCategory.TRIPWIRE_ATTACHED] and mature stages to
@@ -150,7 +151,7 @@ open class Stem(
             attachedMaxAge: Int? = null
         ): BlockSelectorScope.() -> List<BackingStateCategory> =
             Crop.backingCategories(ageProperty, attachedMaxAge)
-        
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
          * (defaulting to shared [BlockTypeEntries.TORCHFLOWER_CROP]).
@@ -159,9 +160,9 @@ open class Stem(
             ageProperty: () -> IntProperty = { AGE_7 },
             baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TORCHFLOWER_CROP
         ): BlockSelectorScope.() -> BlockData = Crop.collider(ageProperty, baseBlock)
-        
+
     }
-    
+
 }
 
 /**
@@ -177,7 +178,7 @@ open class AttachedStem(
     private val stemAgePropertyProvider: () -> IntProperty = { AGE_7 },
     requireFarmland: Boolean = true
 ) : Bush(requireFarmland = requireFarmland) {
-    
+
     constructor(
         fruitBlock: RegistryEntry.Paper<BlockType>,
         stemBlock: RegistryEntry.Paper<BlockType>,
@@ -189,15 +190,15 @@ open class AttachedStem(
         stemAgePropertyProvider = stemAgePropertyProvider,
         requireFarmland = requireFarmland
     )
-    
+
     private val fruitBlock: RegistryEntry.Paper<BlockType> by lazy(fruitBlockProvider)
     private val stemBlock: RegistryEntry.Paper<BlockType> by lazy(stemBlockProvider)
-    
+
     private val stemAgeProperty: IntProperty by lazy(stemAgePropertyProvider)
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(FACING_HORIZONTAL)
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -218,9 +219,9 @@ open class AttachedStem(
         }
         return super.updateStateOnNeighborChange(block, state, neighbor, neighborState)
     }
-    
+
     companion object {
-        
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using the shared grown `torchflower_crop[age=1]` collider.
@@ -230,7 +231,7 @@ open class AttachedStem(
         fun collider(): BlockSelectorScope.() -> BlockData = {
             SharedPlantColliders.torchflowerCropGrown()
         }
-        
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using an explicit vanilla [baseBlock].
@@ -242,7 +243,7 @@ open class AttachedStem(
             }
             data
         }
-        
+
     }
-    
+
 }

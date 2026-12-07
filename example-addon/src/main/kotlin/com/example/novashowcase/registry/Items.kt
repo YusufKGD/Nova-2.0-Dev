@@ -10,6 +10,7 @@ import xyz.xenondevs.nova.registry.registryEntrySetOf
 import xyz.xenondevs.nova.registry.tags.EnchantmentTags
 import xyz.xenondevs.nova.resources.ResourcePath
 import xyz.xenondevs.nova.resources.ResourceType
+import xyz.xenondevs.nova.resources.builder.data.TintSource
 import xyz.xenondevs.nova.resources.builder.model.Model
 import xyz.xenondevs.nova.resources.builder.model.ModelBuilder
 import xyz.xenondevs.nova.world.entity.projectile.ProjectileDisplay
@@ -28,10 +29,11 @@ import xyz.xenondevs.nova.world.item.behavior.Trident
 import xyz.xenondevs.nova.world.item.behavior.Weapon
 import xyz.xenondevs.nova.world.item.tool.VanillaToolCategories
 import xyz.xenondevs.nova.world.item.tool.VanillaToolTiers
+import java.awt.Color
 
 @Init(stage = InitStage.PRE_PACK)
 object Items {
-    
+
     // --- Palm Wood Block Items ---
     val PALM_PLANKS = NovaShowcase.registerItem(Blocks.PALM_PLANKS)
     val PALM_LOG = NovaShowcase.registerItem(Blocks.PALM_LOG)
@@ -40,20 +42,35 @@ object Items {
     val PALM_FENCE_GATE = NovaShowcase.registerItem(Blocks.PALM_FENCE_GATE)
     val PALM_TRAPDOOR = NovaShowcase.registerItem(Blocks.PALM_TRAPDOOR)
     val PALM_PRESSURE_PLATE = NovaShowcase.registerItem(Blocks.PALM_PRESSURE_PLATE)
-    val PALM_LEAVES = NovaShowcase.registerItem(Blocks.PALM_LEAVES)
-    
-    val PALM_SAPLING: xyz.xenondevs.nova.registry.RegistryEntry.Paper<org.bukkit.inventory.ItemType> = NovaShowcase.item(Blocks.PALM_SAPLING) {
+    val PALM_LEAVES = NovaShowcase.item(Blocks.PALM_LEAVES) {
         modelDefinition {
-            model = buildModel { createLayeredModel("block/palm_sapling") }
+            model = model {
+                model = {
+                    ModelBuilder(
+                        Model(
+                            parent = ResourcePath(ResourceType.Model, "minecraft", "block/leaves"),
+                            textures = mapOf("all" to Model.Texture("novashowcase:block/palm_leaves"))
+                        )
+                    )
+                }
+                tintSource[0] = TintSource.Constant(Color(0x48B518))
+            }
         }
     }
-    
+
+    val PALM_SAPLING: xyz.xenondevs.nova.registry.RegistryEntry.Paper<org.bukkit.inventory.ItemType> =
+        NovaShowcase.item(Blocks.PALM_SAPLING) {
+            modelDefinition {
+                model = buildModel { createLayeredModel("block/palm_sapling") }
+            }
+        }
+
     val PALM_STAIRS = NovaShowcase.item(Blocks.PALM_STAIRS) {
         modelDefinition {
             model = buildModel { createStairsModel("block/palm_planks") }
         }
     }
-    
+
     val PALM_FENCE = NovaShowcase.item(Blocks.PALM_FENCE) {
         modelDefinition {
             model = buildModel {
@@ -66,13 +83,13 @@ object Items {
             }
         }
     }
-    
+
     val PALM_DOOR = NovaShowcase.item(Blocks.PALM_DOOR) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/palm_door") }
         }
     }
-    
+
     val PALM_BUTTON = NovaShowcase.item(Blocks.PALM_BUTTON) {
         modelDefinition {
             model = buildModel {
@@ -85,7 +102,7 @@ object Items {
             }
         }
     }
-    
+
     // --- Stone, Ore, Crystal, Pane, Lantern & Soil Items ---
     val TOPAZ_ORE = NovaShowcase.registerItem(Blocks.TOPAZ_ORE)
     val DEEPSLATE_TOPAZ_ORE = NovaShowcase.registerItem(Blocks.DEEPSLATE_TOPAZ_ORE)
@@ -94,7 +111,7 @@ object Items {
     val ROSE_QUARTZ_BLOCK = NovaShowcase.registerItem(Blocks.ROSE_QUARTZ_BLOCK)
     val SPHALERITE_LAMP = NovaShowcase.registerItem(Blocks.SPHALERITE_LAMP)
     val ORIGIN_GRASS = NovaShowcase.registerItem(Blocks.ORIGIN_GRASS)
-    
+
     val BLACK_SANDSTONE_WALL = NovaShowcase.item(Blocks.BLACK_SANDSTONE_WALL) {
         modelDefinition {
             model = buildModel {
@@ -107,32 +124,32 @@ object Items {
             }
         }
     }
-    
+
     val ROSE_QUARTZ_CLUSTER = NovaShowcase.item(Blocks.ROSE_QUARTZ_CLUSTER) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/rose_quartz_chunk") }
         }
     }
-    
+
     val REDWOOD_PANE = NovaShowcase.item(Blocks.REDWOOD_PANE) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/redwood_planks") }
         }
     }
-    
+
     val GLOWING_LANTERN = NovaShowcase.item(Blocks.GLOWING_LANTERN) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/blackstone_bulb") }
         }
     }
-    
+
     // --- Materials, Tools, Custom Trident & Throwable Projectile (Untouched!) ---
     val TOPAZ = NovaShowcase.item("topaz") {
         modelDefinition {
             model = buildModel { createLayeredModel("item/topaz") }
         }
     }
-    
+
     val TOPAZ_SWORD = NovaShowcase.item("topaz_sword") {
         maxStackSize(1)
         behaviors(
@@ -152,7 +169,7 @@ object Items {
             }
         }
     }
-    
+
     val TOPAZ_PICKAXE = NovaShowcase.item("topaz_pickaxe") {
         maxStackSize(1)
         behaviors(
@@ -176,7 +193,7 @@ object Items {
             }
         }
     }
-    
+
     val TOPAZ_AXE = NovaShowcase.item("topaz_axe") {
         maxStackSize(1)
         behaviors(
@@ -201,7 +218,7 @@ object Items {
             }
         }
     }
-    
+
     val TOPAZ_TRIDENT = NovaShowcase.item("topaz_trident") {
         maxStackSize(1)
         behaviors(
@@ -244,7 +261,7 @@ object Items {
             )
         }
     }
-    
+
     val THROWING_PEBBLE = NovaShowcase.item("throwing_pebble") {
         maxStackSize(16)
         behaviors(
@@ -271,7 +288,15 @@ object Items {
                         living.world.spawnParticle(Particle.CRIT, custom.entity.location, 6, 0.15, 0.15, 0.15, 0.05)
                     }
                     onHitBlock { custom, _, _, _ ->
-                        custom.entity.world.spawnParticle(Particle.SMOKE, custom.entity.location, 4, 0.1, 0.1, 0.1, 0.02)
+                        custom.entity.world.spawnParticle(
+                            Particle.SMOKE,
+                            custom.entity.location,
+                            4,
+                            0.1,
+                            0.1,
+                            0.1,
+                            0.02
+                        )
                     }
                 }
             }
@@ -280,125 +305,126 @@ object Items {
             model = buildModel { createLayeredModel("item/pebble") }
         }
     }
-    
+
     // --- Plant, Crop & Water Plant Items (Biomes O' Plenty & Flora) ---
     val GLOWFLOWER = NovaShowcase.item(Blocks.GLOWFLOWER) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/glowflower") }
         }
     }
-    
+
     val ORANGE_COSMOS = NovaShowcase.item(Blocks.ORANGE_COSMOS) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/orange_cosmos") }
         }
     }
-    
+
     val BLUE_HYDRANGEA = NovaShowcase.item(Blocks.BLUE_HYDRANGEA) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/blue_hydrangea_top") }
         }
     }
-    
+
     val ICY_IRIS = NovaShowcase.item(Blocks.ICY_IRIS) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/icy_iris_top") }
         }
     }
-    
+
     val PINEAPPLE = NovaShowcase.item(Blocks.PINEAPPLE_CROP, "pineapple") {
         behaviors(Consumable(nutrition = 4, saturation = 3.0f))
         modelDefinition {
             model = buildModel { createLayeredModel("item/pineapple") }
         }
     }
-    
-    val STRAWBERRY: xyz.xenondevs.nova.registry.RegistryEntry.Paper<org.bukkit.inventory.ItemType> = NovaShowcase.item(Blocks.STRAWBERRY_BUSH, "strawberry") {
-        behaviors(Consumable(nutrition = 3, saturation = 2.4f))
-        modelDefinition {
-            model = buildModel { createLayeredModel("item/strawberry") }
+
+    val STRAWBERRY: xyz.xenondevs.nova.registry.RegistryEntry.Paper<org.bukkit.inventory.ItemType> =
+        NovaShowcase.item(Blocks.STRAWBERRY_BUSH, "strawberry") {
+            behaviors(Consumable(nutrition = 3, saturation = 2.4f))
+            modelDefinition {
+                model = buildModel { createLayeredModel("item/strawberry") }
+            }
         }
-    }
-    
+
     val WATERGRASS = NovaShowcase.item(Blocks.WATERGRASS) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/watergrass") }
         }
     }
-    
+
     val TALL_WATERGRASS = NovaShowcase.item(Blocks.TALL_WATERGRASS) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/watergrass") }
         }
     }
-    
+
     val WATERLILY = NovaShowcase.item(Blocks.WATERLILY) {
         behaviors(PlaceOnLiquid(Blocks.WATERLILY, onWater = true, onLava = false))
         modelDefinition {
             model = buildModel { createLayeredModel("item/waterlily") }
         }
     }
-    
+
     val BURNING_LOTUS = NovaShowcase.item(Blocks.BURNING_LOTUS) {
         behaviors(PlaceOnLiquid(Blocks.BURNING_LOTUS, onWater = false, onLava = true))
         modelDefinition {
             model = buildModel { createLayeredModel("block/burning_blossom") }
         }
     }
-    
+
     val CATTAIL_REED = NovaShowcase.item(Blocks.CATTAIL_REED) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/cattail") }
         }
     }
-    
+
     val TINY_DESERT_CACTUS = NovaShowcase.item(Blocks.TINY_DESERT_CACTUS) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/tiny_cactus") }
         }
     }
-    
+
     val SEA_OATS_KELP = NovaShowcase.item(Blocks.SEA_OATS_KELP) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/sea_oats") }
         }
     }
-    
+
     val LUMALOOP_VINE = NovaShowcase.item(Blocks.LUMALOOP_VINE) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/lumaloop_lit") }
         }
     }
-    
+
     val SPANISH_MOSS = NovaShowcase.item(Blocks.SPANISH_MOSS) {
         modelDefinition {
             model = buildModel { createLayeredModel("block/spanish_moss") }
         }
     }
-    
+
     val BARNACLES = NovaShowcase.item(Blocks.BARNACLES) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/barnacles") }
         }
     }
-    
+
     val CLOVER_PATCH = NovaShowcase.item(Blocks.CLOVER_PATCH) {
         modelDefinition {
             model = buildModel { createLayeredModel("item/clover") }
         }
     }
-    
+
     // --- Real Block-Based Seating ---
     val WOODEN_CHAIR = NovaShowcase.item(Blocks.WOODEN_CHAIR) {
         modelDefinition {
             model = buildModel { getModel("novashowcase:block/wooden_chair") }
         }
     }
-    
+
     val COZY_SOFA = NovaShowcase.item(Blocks.COZY_SOFA) {
         modelDefinition {
             model = buildModel { getModel("novashowcase:block/sofa") }
         }
     }
-    
+
 }
