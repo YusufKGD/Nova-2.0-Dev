@@ -26,8 +26,8 @@ import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.nmsPos
@@ -53,37 +53,46 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
  * state properties, plus the `minecraft:walls` tag.
  */
 open class Wall : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(WALL_NORTH, WALL_EAST, WALL_SOUTH, WALL_WEST, UP, WATERLOGGED)
-    
+
     override val tags = provider { setOf(BlockTypeTags.WALLS) }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.WATERLOG_OUT }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean = false
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
         return recalculateWallState(block, state.clone().apply { this[WATERLOGGED] = waterlogged })
     }
-    
-    override fun updateShape(block: Block, state: NovaBlockState, neighbor: Block, neighborState: BlockData): NovaBlockState {
+
+    override fun updateShape(
+        block: Block,
+        state: NovaBlockState,
+        neighbor: Block,
+        neighborState: BlockData
+    ): NovaBlockState {
         return recalculateWallState(block, state, neighborOverride = neighbor to neighborState)
     }
-    
+
     private fun recalculateWallState(
         block: Block,
         state: NovaBlockState,
         neighborOverride: Pair<Block, BlockData>? = null
     ): NovaBlockState {
         val level = block.world.serverLevel
-        
+
         fun getData(target: Block): BlockData =
             if (neighborOverride != null && neighborOverride.first == target) neighborOverride.second
             else target.blockData
-        
+
         fun connects(dir: BlockFace): Boolean {
             val target = block.getRelative(dir)
             val data = getData(target)
@@ -93,22 +102,22 @@ open class Wall : BlockBehavior {
             val sturdy = nmsState.isFaceSturdy(level, target.nmsPos, nmsOpp, SupportType.FULL)
             return connectsTo(nmsState, data, sturdy, oppFace)
         }
-        
+
         val northConn = connects(BlockFace.NORTH)
         val eastConn = connects(BlockFace.EAST)
         val southConn = connects(BlockFace.SOUTH)
         val westConn = connects(BlockFace.WEST)
-        
+
         val aboveBlock = block.getRelative(BlockFace.UP)
         val aboveData = getData(aboveBlock)
         val aboveNms = aboveData.nmsBlockState
         val aboveShape = aboveNms.getCollisionShape(level, aboveBlock.nmsPos).getFaceShape(Direction.DOWN)
-        
+
         val northHeight = makeWallSide(northConn, aboveShape, TEST_SHAPE_NORTH)
         val eastHeight = makeWallSide(eastConn, aboveShape, TEST_SHAPE_EAST)
         val southHeight = makeWallSide(southConn, aboveShape, TEST_SHAPE_SOUTH)
         val westHeight = makeWallSide(westConn, aboveShape, TEST_SHAPE_WEST)
-        
+
         val raisePost = shouldRaisePost(
             north = northHeight,
             east = eastHeight,
@@ -118,7 +127,7 @@ open class Wall : BlockBehavior {
             aboveCoversPost = isCovered(aboveShape, TEST_SHAPE_POST),
             aboveIsWallPostOverride = aboveNms.`is`(BlockTags.WALL_POST_OVERRIDE)
         )
-        
+
         if (state[WALL_NORTH] == northHeight &&
             state[WALL_EAST] == eastHeight &&
             state[WALL_SOUTH] == southHeight &&
@@ -127,7 +136,7 @@ open class Wall : BlockBehavior {
         ) {
             return state
         }
-        
+
         return state.clone().apply {
             this[WALL_NORTH] = northHeight
             this[WALL_EAST] = eastHeight
@@ -136,17 +145,22 @@ open class Wall : BlockBehavior {
             this[UP] = raisePost
         }
     }
-    
-    private fun connectsTo(nmsState: NmsBlockState, bukkitData: BlockData, isSideSolid: Boolean, directionTowardsSelf: BlockFace): Boolean {
+
+    private fun connectsTo(
+        nmsState: NmsBlockState,
+        bukkitData: BlockData,
+        isSideSolid: Boolean,
+        directionTowardsSelf: BlockFace
+    ): Boolean {
         val nmsDir = CraftBlock.blockFaceToNotch(directionTowardsSelf)!!
         val fenceGate = (nmsState.block is FenceGateBlock && FenceGateBlock.connectsToDirection(nmsState, nmsDir)) ||
-            FenceGate.connectsToDirection(bukkitData, directionTowardsSelf)
+                FenceGate.connectsToDirection(bukkitData, directionTowardsSelf)
         return nmsState.`is`(BlockTags.WALLS) ||
-            (!NmsBlock.isExceptionForConnection(nmsState) && isSideSolid) ||
-            nmsState.block is IronBarsBlock ||
-            fenceGate
+                (!NmsBlock.isExceptionForConnection(nmsState) && isSideSolid) ||
+                nmsState.block is IronBarsBlock ||
+                fenceGate
     }
-    
+
     private fun isWallWithRaisedPost(aboveNms: NmsBlockState, aboveData: BlockData): Boolean {
         if (aboveData is NovaBlockState && aboveData[UP] == true && aboveData[WALL_NORTH] != null)
             return true
@@ -154,39 +168,73 @@ open class Wall : BlockBehavior {
             return aboveData.isUp
         return false
     }
-    
+
     companion object : Wall() {
-        
+
         private val TEST_SHAPE_POST: VoxelShape by lazy { NmsBlock.box(7.0, 0.0, 7.0, 9.0, 16.0, 9.0) }
         private val TEST_SHAPE_NORTH: VoxelShape by lazy { NmsBlock.box(7.0, 0.0, 0.0, 9.0, 16.0, 9.0) }
         private val TEST_SHAPE_SOUTH: VoxelShape by lazy { NmsBlock.box(7.0, 0.0, 7.0, 9.0, 16.0, 16.0) }
         private val TEST_SHAPE_WEST: VoxelShape by lazy { NmsBlock.box(0.0, 0.0, 7.0, 9.0, 16.0, 9.0) }
         private val TEST_SHAPE_EAST: VoxelShape by lazy { NmsBlock.box(7.0, 0.0, 7.0, 16.0, 16.0, 9.0) }
-        
+
         /**
          * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this wall's
-         * directional heights, `up` post flag, and `waterlogged` property onto the given vanilla
-         * wall [baseBlock] (defaulting to [BlockTypeEntries.PRISMARINE_WALL]).
+         * directional heights, `up` post flag, and `waterlogged` property onto the configured vanilla
+         * wall backing block (`resource_pack.generation.backing_blocks.wall`, defaulting to
+         * `minecraft:end_stone_brick_wall`).
+         *
+         * Degenerate `up=false, all=none` states are normalized to `up=true` so zero-hitbox wall
+         * states are never stolen.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.PRISMARINE_WALL): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitWall
-            data.setHeight(BlockFace.NORTH, getPropertyValueOrNull(WALL_NORTH) ?: BukkitWall.Height.NONE)
-            data.setHeight(BlockFace.EAST, getPropertyValueOrNull(WALL_EAST) ?: BukkitWall.Height.NONE)
-            data.setHeight(BlockFace.SOUTH, getPropertyValueOrNull(WALL_SOUTH) ?: BukkitWall.Height.NONE)
-            data.setHeight(BlockFace.WEST, getPropertyValueOrNull(WALL_WEST) ?: BukkitWall.Height.NONE)
-            data.isUp = getPropertyValueOrNull(UP) ?: true
-            data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
-            data
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyWallProperties(BackingBlockConfig.wall())
         }
-        
+
+        /**
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this wall's
+         * directional heights, `up` post flag, and `waterlogged` property onto an explicit vanilla
+         * wall [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyWallProperties(baseBlock.get().createBlockData() as BukkitWall)
+        }
+
+        private fun BlockSelectorScope.applyWallProperties(data: BukkitWall): BukkitWall {
+            val north = getPropertyValueOrNull(WALL_NORTH) ?: BukkitWall.Height.NONE
+            val east = getPropertyValueOrNull(WALL_EAST) ?: BukkitWall.Height.NONE
+            val south = getPropertyValueOrNull(WALL_SOUTH) ?: BukkitWall.Height.NONE
+            val west = getPropertyValueOrNull(WALL_WEST) ?: BukkitWall.Height.NONE
+            data.setHeight(BlockFace.NORTH, north)
+            data.setHeight(BlockFace.EAST, east)
+            data.setHeight(BlockFace.SOUTH, south)
+            data.setHeight(BlockFace.WEST, west)
+            data.isUp = sanitizeWallUp(north, east, south, west, getPropertyValueOrNull(UP) ?: true)
+            data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
+            return data
+        }
+
+        internal fun sanitizeWallUp(
+            north: BukkitWall.Height,
+            east: BukkitWall.Height,
+            south: BukkitWall.Height,
+            west: BukkitWall.Height,
+            up: Boolean
+        ): Boolean {
+            val allNone = north == BukkitWall.Height.NONE &&
+                    east == BukkitWall.Height.NONE &&
+                    south == BukkitWall.Height.NONE &&
+                    west == BukkitWall.Height.NONE
+            return if (allNone) true else up
+        }
+
         private fun isCovered(shape: VoxelShape, testShape: VoxelShape): Boolean =
             !Shapes.joinIsNotEmpty(testShape, shape, BooleanOp.ONLY_FIRST)
-        
+
         private fun makeWallSide(connects: Boolean, aboveShape: VoxelShape, testShape: VoxelShape): BukkitWall.Height {
             if (!connects) return BukkitWall.Height.NONE
             return if (isCovered(aboveShape, testShape)) BukkitWall.Height.TALL else BukkitWall.Height.LOW
         }
-        
+
         /**
          * Pure center-post decision logic matching vanilla `WallBlock.shouldRaisePost`.
          */
@@ -205,7 +253,7 @@ open class Wall : BlockBehavior {
             val hasEast = east != BukkitWall.Height.NONE
             val hasSouth = south != BukkitWall.Height.NONE
             val hasWest = west != BukkitWall.Height.NONE
-            
+
             // Straight north-south or straight east-west wall without post overhead lowers its post
             val straightNS = hasNorth && hasSouth && !hasEast && !hasWest
             val straightEW = hasEast && hasWest && !hasNorth && !hasSouth
@@ -214,7 +262,7 @@ open class Wall : BlockBehavior {
             }
             return true
         }
-        
+
     }
-    
+
 }

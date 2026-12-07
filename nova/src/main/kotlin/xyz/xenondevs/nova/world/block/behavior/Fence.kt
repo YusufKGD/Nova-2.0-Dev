@@ -20,6 +20,7 @@ import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Fence as BukkitFence
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import org.bukkit.craftbukkit.block.CraftBlock
 import org.bukkit.craftbukkit.entity.CraftPlayer
 import xyz.xenondevs.commons.provider.Provider
@@ -30,7 +31,6 @@ import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.RegistryEntrySet
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
@@ -64,20 +64,20 @@ open class Fence(
     private val wooden: Boolean = true,
     private val canLeash: Boolean = true
 ) : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(NORTH, EAST, SOUTH, WEST, WATERLOGGED)
-    
+
     override val tags: Provider<Set<RegistryEntrySet.Paper.Tag<BlockType>>> = provider {
         if (wooden) setOf(BlockTypeTags.FENCES, BlockTypeTags.WOODEN_FENCES)
         else setOf(BlockTypeTags.FENCES)
     }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.WATERLOG_OUT }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean = false
-    
+
     override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         if (!canLeash)
             return InteractionResult.Pass
@@ -89,8 +89,12 @@ open class Fence(
             InteractionResult.Pass
         }
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val level = block.world.serverLevel
         val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
         return state.clone().apply {
@@ -101,59 +105,90 @@ open class Fence(
             this[WEST] = connectsToNeighbor(level, block.getRelative(BlockFace.WEST), BlockFace.EAST)
         }
     }
-    
-    override fun updateShape(block: Block, state: NovaBlockState, neighbor: Block, neighborState: BlockData): NovaBlockState {
+
+    override fun updateShape(
+        block: Block,
+        state: NovaBlockState,
+        neighbor: Block,
+        neighborState: BlockData
+    ): NovaBlockState {
         val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
         if (direction == null || direction.axis == Axis.Y)
             return state
-        
+
         val prop = propertyForDirection(direction) ?: return state
         val level = block.world.serverLevel
         val nmsNeighbor = neighborState.nmsBlockState
-        val sturdy = nmsNeighbor.isFaceSturdy(level, neighbor.nmsPos, CraftBlock.blockFaceToNotch(direction.oppositeFace)!!, SupportType.FULL)
+        val sturdy = nmsNeighbor.isFaceSturdy(
+            level,
+            neighbor.nmsPos,
+            CraftBlock.blockFaceToNotch(direction.oppositeFace)!!,
+            SupportType.FULL
+        )
         val connected = connectsTo(nmsNeighbor, neighborState, sturdy, direction.oppositeFace)
-        
+
         if (state[prop] == connected)
             return state
-        
+
         return state.clone().apply {
             this[prop] = connected
         }
     }
-    
-    private fun connectsToNeighbor(level: net.minecraft.server.level.ServerLevel, neighbor: Block, faceTowardsSelf: BlockFace): Boolean {
+
+    private fun connectsToNeighbor(
+        level: net.minecraft.server.level.ServerLevel,
+        neighbor: Block,
+        faceTowardsSelf: BlockFace
+    ): Boolean {
         val data = neighbor.blockData
         val nmsState = data.nmsBlockState
         val nmsDir = CraftBlock.blockFaceToNotch(faceTowardsSelf)!!
         val sturdy = nmsState.isFaceSturdy(level, neighbor.nmsPos, nmsDir, SupportType.FULL)
         return connectsTo(nmsState, data, sturdy, faceTowardsSelf)
     }
-    
-    private fun connectsTo(nmsState: NmsBlockState, bukkitData: BlockData, isSideSolid: Boolean, directionTowardsSelf: BlockFace): Boolean {
+
+    private fun connectsTo(
+        nmsState: NmsBlockState,
+        bukkitData: BlockData,
+        isSideSolid: Boolean,
+        directionTowardsSelf: BlockFace
+    ): Boolean {
         val sameFence = nmsState.`is`(BlockTags.FENCES) && (nmsState.`is`(BlockTags.WOODEN_FENCES) == wooden)
         val nmsDir = CraftBlock.blockFaceToNotch(directionTowardsSelf)!!
         val fenceGate = (nmsState.block is FenceGateBlock && FenceGateBlock.connectsToDirection(nmsState, nmsDir)) ||
-            FenceGate.connectsToDirection(bukkitData, directionTowardsSelf)
+                FenceGate.connectsToDirection(bukkitData, directionTowardsSelf)
         return (!NmsBlock.isExceptionForConnection(nmsState) && isSideSolid) || sameFence || fenceGate
     }
-    
+
     companion object : Fence(wooden = true, canLeash = true) {
-        
+
         /**
          * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this fence's
-         * directional connection flags and `waterlogged` property onto the given vanilla fence
-         * [baseBlock] (defaulting to [BlockTypeEntries.WARPED_FENCE]).
+         * directional connection flags and `waterlogged` property onto the configured vanilla fence
+         * backing block (`resource_pack.generation.backing_blocks.fence`, defaulting to
+         * `minecraft:crimson_fence`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.WARPED_FENCE): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitFence
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyFenceProperties(BackingBlockConfig.fence())
+        }
+
+        /**
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this fence's
+         * directional connection flags and `waterlogged` property onto an explicit vanilla fence [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyFenceProperties(baseBlock.get().createBlockData() as BukkitFence)
+        }
+
+        private fun BlockSelectorScope.applyFenceProperties(data: BukkitFence): BukkitFence {
             data.setFace(BlockFace.NORTH, getPropertyValueOrNull(NORTH) ?: false)
             data.setFace(BlockFace.EAST, getPropertyValueOrNull(EAST) ?: false)
             data.setFace(BlockFace.SOUTH, getPropertyValueOrNull(SOUTH) ?: false)
             data.setFace(BlockFace.WEST, getPropertyValueOrNull(WEST) ?: false)
             data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
-            data
+            return data
         }
-        
+
         internal fun propertyForDirection(face: BlockFace): BlockStateProperty<Boolean>? = when (face) {
             BlockFace.NORTH -> NORTH
             BlockFace.EAST -> EAST
@@ -161,7 +196,7 @@ open class Fence(
             BlockFace.WEST -> WEST
             else -> null
         }
-        
+
     }
-    
+
 }

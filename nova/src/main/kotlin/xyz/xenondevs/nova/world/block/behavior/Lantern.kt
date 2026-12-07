@@ -16,7 +16,7 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
@@ -38,18 +38,18 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
  * - Automatically adds [HANGING] and [WATERLOGGED] state properties
  */
 open class Lantern : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(HANGING, WATERLOGGED)
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.WATERLOG_OUT }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean = false
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean =
         canSurvive(block, data)
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val hanging = state[HANGING] == true
         val supportDir = if (hanging) BlockFace.UP else BlockFace.DOWN
@@ -57,11 +57,15 @@ open class Lantern : BlockBehavior {
         val nmsSupportFace = if (hanging) Direction.DOWN else Direction.UP
         return NmsBlock.canSupportCenter(block.world.serverLevel, supportBlock.nmsPos, nmsSupportFace)
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
         val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
-        
+
         val preferHanging = clickedFace == BlockFace.DOWN
         val preferred = state.clone().apply {
             this[HANGING] = preferHanging
@@ -69,14 +73,14 @@ open class Lantern : BlockBehavior {
         }
         if (canSurvive(block, preferred))
             return preferred
-        
+
         val fallback = state.clone().apply {
             this[HANGING] = !preferHanging
             this[WATERLOGGED] = waterlogged
         }
         return if (canSurvive(block, fallback)) fallback else preferred
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -91,20 +95,33 @@ open class Lantern : BlockBehavior {
         }
         return state
     }
-    
+
     companion object : Lantern() {
-        
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping
-         * `hanging` and `waterlogged` onto [baseBlock] (defaulting to [BlockTypeEntries.SOUL_LANTERN]).
+         * `hanging` and `waterlogged` onto the configured lantern backing block
+         * (`resource_pack.generation.backing_blocks.lantern`, defaulting to
+         * `minecraft:waxed_weathered_copper_lantern`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.SOUL_LANTERN): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitLantern
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyLanternProperties(BackingBlockConfig.lantern())
+        }
+
+        /**
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping
+         * `hanging` and `waterlogged` onto an explicit vanilla lantern [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyLanternProperties(baseBlock.get().createBlockData() as BukkitLantern)
+        }
+
+        private fun BlockSelectorScope.applyLanternProperties(data: BukkitLantern): BukkitLantern {
             data.isHanging = getPropertyValueOrNull(HANGING) ?: false
             data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
-            data
+            return data
         }
-        
+
     }
-    
+
 }

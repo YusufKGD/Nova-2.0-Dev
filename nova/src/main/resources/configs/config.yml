@@ -51,8 +51,28 @@ resource_pack:
     japanese_glyph_variants: false
     # A list of backing state categories that should not be used for custom blocks.
     # Custom blocks may fall back to an entity-backed model, which can worsen performance.
-    # Possible values: "note_block", "mushroom_block", "leaves", "tripwire_unattached", "tripwire_attached"
+    # Possible values: "note_block", "mushroom_block", "leaves", "tripwire_unattached", "tripwire_attached",
+    #                  "sapling", "sugar_cane", "cactus", "kelp", "cave_vines", "weeping_vines", "twisting_vines"
     disabled_backing_state_categories: [ ]
+    # Configurable vanilla backing blocks for craftable entity-backed custom block shapes.
+    # All defaults are audited for Minecraft 26.3 to have zero natural worldgen spawns,
+    # so untouched worlds and structures are never affected. If players on your server build
+    # heavily with one of these blocks, swap it to another vanilla block of the same shape
+    # (e.g. waxed_weathered_cut_copper_stairs, bamboo_fence, warped_button, waxed_oxidized_copper_bars).
+    # Changing any entry automatically triggers a resource pack rebuild on restart.
+    backing_blocks:
+      stairs: "minecraft:end_stone_brick_stairs"
+      fence: "minecraft:crimson_fence"
+      fence_gate: "minecraft:crimson_fence_gate"
+      wall: "minecraft:end_stone_brick_wall"
+      button: "minecraft:crimson_button"
+      pressure_plate: "minecraft:crimson_pressure_plate"
+      weighted_pressure_plate: "minecraft:heavy_weighted_pressure_plate"
+      pane: "minecraft:waxed_weathered_copper_bars"
+      lantern: "minecraft:waxed_weathered_copper_lantern"
+      directional_rod: "minecraft:waxed_weathered_lightning_rod"
+      chain: "minecraft:waxed_weathered_copper_chain"
+      pot: "minecraft:potted_wither_rose"
 
 overlay:
   actionbar:

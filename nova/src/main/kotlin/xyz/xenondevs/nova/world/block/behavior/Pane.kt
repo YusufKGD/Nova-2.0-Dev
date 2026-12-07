@@ -20,7 +20,7 @@ import org.bukkit.craftbukkit.block.CraftBlock
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.axis
@@ -55,16 +55,20 @@ open class Pane(
     private val connectToWalls: Boolean = true,
     private val connectToCustomPanes: Boolean = true
 ) : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(NORTH, EAST, SOUTH, WEST, WATERLOGGED)
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.WATERLOG_OUT }
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean = false
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val level = block.world.serverLevel
         val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
         return state.clone().apply {
@@ -75,42 +79,61 @@ open class Pane(
             this[WEST] = connectsToNeighbor(level, block.getRelative(BlockFace.WEST), BlockFace.EAST)
         }
     }
-    
-    override fun updateShape(block: Block, state: NovaBlockState, neighbor: Block, neighborState: BlockData): NovaBlockState {
+
+    override fun updateShape(
+        block: Block,
+        state: NovaBlockState,
+        neighbor: Block,
+        neighborState: BlockData
+    ): NovaBlockState {
         val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
         if (direction == null || direction.axis == Axis.Y)
             return state
-        
+
         val prop = propertyForDirection(direction) ?: return state
         val level = block.world.serverLevel
         val nmsNeighbor = neighborState.nmsBlockState
-        val sturdy = nmsNeighbor.isFaceSturdy(level, neighbor.nmsPos, CraftBlock.blockFaceToNotch(direction.oppositeFace)!!, SupportType.FULL)
+        val sturdy = nmsNeighbor.isFaceSturdy(
+            level,
+            neighbor.nmsPos,
+            CraftBlock.blockFaceToNotch(direction.oppositeFace)!!,
+            SupportType.FULL
+        )
         val connected = connectsTo(nmsNeighbor, sturdy)
-        
+
         if (state[prop] == connected)
             return state
-        
+
         return state.clone().apply {
             this[prop] = connected
         }
     }
-    
-    private fun connectsToNeighbor(level: net.minecraft.server.level.ServerLevel, neighbor: Block, faceTowardsSelf: BlockFace): Boolean {
+
+    private fun connectsToNeighbor(
+        level: net.minecraft.server.level.ServerLevel,
+        neighbor: Block,
+        faceTowardsSelf: BlockFace
+    ): Boolean {
         val data = neighbor.blockData
         val nmsState = data.nmsBlockState
-        val sturdy = nmsState.isFaceSturdy(level, neighbor.nmsPos, CraftBlock.blockFaceToNotch(faceTowardsSelf)!!, SupportType.FULL)
+        val sturdy = nmsState.isFaceSturdy(
+            level,
+            neighbor.nmsPos,
+            CraftBlock.blockFaceToNotch(faceTowardsSelf)!!,
+            SupportType.FULL
+        )
         return connectsTo(nmsState, sturdy)
     }
-    
+
     private fun connectsTo(nmsState: NmsBlockState, isSideSolid: Boolean): Boolean {
         return (!NmsBlock.isExceptionForConnection(nmsState) && isSideSolid) ||
-            (connectToVanillaPanes && nmsState.block is IronBarsBlock) ||
-            (connectToWalls && nmsState.`is`(BlockTags.WALLS)) ||
-            (connectToCustomPanes && isConnectablePane(nmsState))
+                (connectToVanillaPanes && nmsState.block is IronBarsBlock) ||
+                (connectToWalls && nmsState.`is`(BlockTags.WALLS)) ||
+                (connectToCustomPanes && isConnectablePane(nmsState))
     }
-    
+
     companion object : Pane() {
-        
+
         /**
          * Returns `true` if [state] is a custom Nova block with a [Pane] behavior.
          * Called by `IronBarsBlockMixin` and `WallBlockMixin` so vanilla panes/bars and walls
@@ -121,22 +144,34 @@ open class Pane(
             val block = state.block as? NovaBlock ?: return false
             return block.behaviors.any { it is Pane }
         }
-        
+
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping
-         * directional connection flags and `waterlogged` onto [baseBlock] (defaulting to
-         * [BlockTypeEntries.LIGHT_GRAY_STAINED_GLASS_PANE]).
+         * directional connection flags and `waterlogged` onto the configured pane/bars backing
+         * block (`resource_pack.generation.backing_blocks.pane`, defaulting to
+         * `minecraft:waxed_weathered_copper_bars`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.LIGHT_GRAY_STAINED_GLASS_PANE): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitGlassPane
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyPaneProperties(BackingBlockConfig.pane())
+        }
+
+        /**
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping
+         * directional connection flags and `waterlogged` onto an explicit vanilla pane/bars [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyPaneProperties(baseBlock.get().createBlockData() as BukkitGlassPane)
+        }
+
+        private fun BlockSelectorScope.applyPaneProperties(data: BukkitGlassPane): BukkitGlassPane {
             data.setFace(BlockFace.NORTH, getPropertyValueOrNull(NORTH) ?: false)
             data.setFace(BlockFace.EAST, getPropertyValueOrNull(EAST) ?: false)
             data.setFace(BlockFace.SOUTH, getPropertyValueOrNull(SOUTH) ?: false)
             data.setFace(BlockFace.WEST, getPropertyValueOrNull(WEST) ?: false)
             data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
-            data
+            return data
         }
-        
+
         internal fun propertyForDirection(face: BlockFace): BlockStateProperty<Boolean>? = when (face) {
             BlockFace.NORTH -> NORTH
             BlockFace.EAST -> EAST
@@ -144,7 +179,7 @@ open class Pane(
             BlockFace.WEST -> WEST
             else -> null
         }
-        
+
     }
-    
+
 }

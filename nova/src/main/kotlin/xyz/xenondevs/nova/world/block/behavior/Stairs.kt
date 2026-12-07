@@ -18,8 +18,8 @@ import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.axis
@@ -44,7 +44,7 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 open class Stairs(
     private val connectToVanilla: Boolean = true
 ) : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(
             FACING_HORIZONTAL,
@@ -52,13 +52,17 @@ open class Stairs(
             STAIRS_SHAPE,
             WATERLOGGED
         )
-    
+
     override val tags = provider { setOf(BlockTypeTags.STAIRS) }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.WATERLOG_OUT }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
         val clickedLocation = ctx.resolve(BlockPlace.CLICKED_LOCATION)
         val facing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
@@ -66,13 +70,13 @@ open class Stairs(
             ?.let(BlockFaceUtils::toCartesianFace)
             ?: state[FACING_HORIZONTAL]
             ?: BlockFace.NORTH
-        
+
         val half = computePlacementHalf(clickedFace, clickedLocation?.y, block.y)
         val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
         val shape = computeShape(facing, half) { dir ->
             readStairOrientation(block.getRelative(dir).blockData, connectToVanilla)
         }
-        
+
         return state.clone().apply {
             this[FACING_HORIZONTAL] = facing
             this[HALF] = half
@@ -80,49 +84,65 @@ open class Stairs(
             this[STAIRS_SHAPE] = shape
         }
     }
-    
-    override fun updateShape(block: Block, state: NovaBlockState, neighbor: Block, neighborState: BlockData): NovaBlockState {
+
+    override fun updateShape(
+        block: Block,
+        state: NovaBlockState,
+        neighbor: Block,
+        neighborState: BlockData
+    ): NovaBlockState {
         val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
         if (direction == null || direction.axis == Axis.Y)
             return state
-        
+
         val facing = state[FACING_HORIZONTAL] ?: return state
         val half = state[HALF] ?: return state
         val newShape = computeShape(facing, half) { dir ->
             val data = if (dir == direction) neighborState else block.getRelative(dir).blockData
             readStairOrientation(data, connectToVanilla)
         }
-        
+
         if (newShape == state[STAIRS_SHAPE])
             return state
-        
+
         return state.clone().apply {
             this[STAIRS_SHAPE] = newShape
         }
     }
-    
+
     /**
      * Minimal orientation descriptor of an adjacent stair block used for corner calculation.
      */
     data class StairOrientation(val facing: BlockFace, val half: Bisected.Half)
-    
+
     companion object : Stairs(connectToVanilla = true) {
-        
+
         /**
          * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` that maps this block's
-         * stair properties (`facing`, `half`, `shape`, `waterlogged`) onto the corresponding vanilla
-         * stair [baseBlock] (defaulting to [BlockTypeEntries.WAXED_WEATHERED_CUT_COPPER_STAIRS]) for pixel-accurate collision,
-         * outline, occlusion, and waterlogging behavior without overriding common oak stairs.
+         * stair properties (`facing`, `half`, `shape`, `waterlogged`) onto the configured vanilla
+         * stair backing block (`resource_pack.generation.backing_blocks.stairs`, defaulting to
+         * `minecraft:end_stone_brick_stairs`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.WAXED_WEATHERED_CUT_COPPER_STAIRS): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitStairs
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyStairProperties(BackingBlockConfig.stairs())
+        }
+
+        /**
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` that maps this block's
+         * stair properties (`facing`, `half`, `shape`, `waterlogged`) onto an explicit vanilla stair [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyStairProperties(baseBlock.get().createBlockData() as BukkitStairs)
+        }
+
+        private fun BlockSelectorScope.applyStairProperties(data: BukkitStairs): BukkitStairs {
             data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
             data.half = getPropertyValueOrNull(HALF) ?: Bisected.Half.BOTTOM
             data.shape = getPropertyValueOrNull(STAIRS_SHAPE) ?: BukkitStairs.Shape.STRAIGHT
             data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
-            data
+            return data
         }
-        
+
         /**
          * Determines top or bottom half from placement face and world-space click Y coordinate,
          * matching vanilla `StairBlock.getStateForPlacement`.
@@ -134,7 +154,7 @@ open class Stairs(
                 Bisected.Half.TOP
             }
         }
-        
+
         /**
          * Computes the vanilla stair [BukkitStairs.Shape] given this stair's [facing], [half],
          * and a lookup returning the [StairOrientation] of adjacent horizontal blocks.
@@ -147,7 +167,12 @@ open class Stairs(
             val front = neighborLookup(facing)
             if (front != null && front.half == half) {
                 val frontFacing = front.facing
-                if (frontFacing.axis != facing.axis && canTakeShape(facing, half, neighborLookup(frontFacing.oppositeFace))) {
+                if (frontFacing.axis != facing.axis && canTakeShape(
+                        facing,
+                        half,
+                        neighborLookup(frontFacing.oppositeFace)
+                    )
+                ) {
                     return if (frontFacing == facing.nextCartesianCounterclockwise) {
                         BukkitStairs.Shape.OUTER_LEFT
                     } else {
@@ -155,7 +180,7 @@ open class Stairs(
                     }
                 }
             }
-            
+
             val back = neighborLookup(facing.oppositeFace)
             if (back != null && back.half == half) {
                 val backFacing = back.facing
@@ -167,16 +192,16 @@ open class Stairs(
                     }
                 }
             }
-            
+
             return BukkitStairs.Shape.STRAIGHT
         }
-        
+
         private fun canTakeShape(facing: BlockFace, half: Bisected.Half, side: StairOrientation?): Boolean {
             if (side == null)
                 return true
             return side.facing != facing || side.half != half
         }
-        
+
         internal fun readStairOrientation(data: BlockData, connectToVanilla: Boolean): StairOrientation? {
             if (data is NovaBlockState) {
                 val facing = data[FACING_HORIZONTAL] ?: return null
@@ -189,7 +214,7 @@ open class Stairs(
             }
             return null
         }
-        
+
     }
-    
+
 }

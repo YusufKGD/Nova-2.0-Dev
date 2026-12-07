@@ -61,28 +61,28 @@ open class WaterPlant(
     private val fireGrowEvent: Boolean = true,
     private val customFloorCheck: ((Block) -> Boolean)? = null
 ) : BlockBehavior {
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.BLOCK }
-    
+
     override fun getFixedFluid(state: NovaBlockState): Fluid = Fluid.WATER
-    
+
     override fun canPlaceLiquid(block: Block, state: NovaBlockState): Boolean = false
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
         type == PathComputationType.WATER
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         if (!isFullWaterSource(block))
             return false
         return canSurvive(block, data)
     }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val below = block.getRelative(BlockFace.DOWN)
         return isValidFloor(below)
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -98,17 +98,17 @@ open class WaterPlant(
         }
         return state
     }
-    
+
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val tallEntry = bonemealGrowInto ?: return InteractionResult.Pass
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
         if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
             return InteractionResult.Pass
-        
+
         val above = block.getRelative(BlockFace.UP)
         if (above.y >= block.world.maxHeight || !isFullWaterSource(above) || above.blockData.nmsBlockState.block != Blocks.WATER)
             return InteractionResult.Pass
-        
+
         val tallDefault = tallEntry.get().createBlockData()
         val lowerData: BlockData = if (tallDefault is NovaBlockState && tallDefault[DOUBLE_BLOCK_HALF] != null) {
             tallDefault.clone().apply { this[DOUBLE_BLOCK_HALF] = Bisected.Half.BOTTOM }
@@ -120,7 +120,7 @@ open class WaterPlant(
         } else {
             tallDefault
         }
-        
+
         if (fireGrowEvent) {
             val lowerEvent = BlockGrowEvent(block, block.state.apply { blockData = lowerData })
             Bukkit.getPluginManager().callEvent(lowerEvent)
@@ -136,7 +136,7 @@ open class WaterPlant(
             block.setBlockData(lowerData, false)
             above.setBlockData(upperData, true)
         }
-        
+
         val player = ctx[BlockInteract.SOURCE_PLAYER]
         val loc = block.location.add(0.5, 0.5, 0.5)
         block.world.spawnParticle(Particle.HAPPY_VILLAGER, loc, 10, 0.35, 0.35, 0.35, 0.0)
@@ -144,7 +144,7 @@ open class WaterPlant(
         block.world.sendGameEvent(player, GameEvent.BLOCK_CHANGE, Vector(block.x, block.y, block.z))
         return InteractionResult.Success(swing = true, action = ItemAction.Consume(1))
     }
-    
+
     protected open fun isValidFloor(floor: Block): Boolean {
         if (customFloorCheck != null)
             return customFloorCheck.invoke(floor)
@@ -153,25 +153,25 @@ open class WaterPlant(
             return false
         return nmsState.isFaceSturdy(floor.world.serverLevel, floor.nmsPos, Direction.UP, SupportType.FULL)
     }
-    
+
     companion object : WaterPlant() {
-        
+
         internal fun isFullWaterSource(block: Block): Boolean {
             val fluidState = block.world.serverLevel.getFluidState(block.nmsPos)
             return fluidState.type == Fluids.WATER && fluidState.amount == 8
         }
-        
+
         /**
          * Creates a bootstrap-safe underwater non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using the shared `dead_tube_coral[waterlogged=true]` collider (never steals ocean seagrass).
          *
-         * Prefer `stateBacked(BackingStateCategory.DEAD_CORAL, BackingStateCategory.KELP)` first for
+         * Prefer `stateBacked(BackingStateCategory.KELP)` first for
          * zero-entity real underwater plant states.
          */
         fun collider(): BlockSelectorScope.() -> BlockData = {
             SharedPlantColliders.deadCoralWaterlogged()
         }
-        
+
         /**
          * Creates a bootstrap-safe underwater non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using an explicit vanilla [baseBlock].
@@ -179,7 +179,7 @@ open class WaterPlant(
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             baseBlock.get().createBlockData()
         }
-        
+
     }
-    
+
 }

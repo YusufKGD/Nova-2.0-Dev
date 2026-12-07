@@ -1,100 +1,36 @@
 package xyz.xenondevs.nova.resources.builder.layout.block
 
+import org.bukkit.Axis
 import org.bukkit.block.data.BlockData
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import org.bukkit.block.data.Waterlogged
+import xyz.xenondevs.nova.world.block.behavior.Button
 import xyz.xenondevs.nova.world.block.behavior.DirectionalAttached
 import xyz.xenondevs.nova.world.block.behavior.Door
+import xyz.xenondevs.nova.world.block.behavior.Fence
 import xyz.xenondevs.nova.world.block.behavior.FenceGate
 import xyz.xenondevs.nova.world.block.behavior.Lantern
 import xyz.xenondevs.nova.world.block.behavior.Pane
+import xyz.xenondevs.nova.world.block.behavior.PressurePlate
 import xyz.xenondevs.nova.world.block.behavior.Slab
 import xyz.xenondevs.nova.world.block.behavior.Stairs
 import xyz.xenondevs.nova.world.block.behavior.Trapdoor
-import xyz.xenondevs.nova.world.block.state.model.AcaciaDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.AcaciaFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.AcaciaTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BambooDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BambooFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BambooTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BirchDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BirchFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.BirchTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CherryDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CherryFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CherryTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperBarsBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperDoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperLanternBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CopperTrapdoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CrimsonDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CrimsonFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CrimsonTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.CutCopperSlabBackingState
-import xyz.xenondevs.nova.world.block.state.model.CutCopperStairsBackingState
-import xyz.xenondevs.nova.world.block.state.model.DarkOakDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.DarkOakFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.DarkOakTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperBarsBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperDoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperLanternBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCopperTrapdoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCutCopperSlabBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedCutCopperStairsBackingState
-import xyz.xenondevs.nova.world.block.state.model.ExposedLightningRodBackingState
-import xyz.xenondevs.nova.world.block.state.model.IronDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.IronTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.JungleDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.JungleFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.JungleTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.LightningRodBackingState
-import xyz.xenondevs.nova.world.block.state.model.MangroveDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.MangroveFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.MangroveTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OakDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OakFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OakTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperBarsBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperDoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperLanternBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCopperTrapdoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCutCopperSlabBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedCutCopperStairsBackingState
-import xyz.xenondevs.nova.world.block.state.model.OxidizedLightningRodBackingState
-import xyz.xenondevs.nova.world.block.state.model.PaleOakDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.PaleOakFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.PaleOakTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.PetrifiedOakSlabBackingState
+import xyz.xenondevs.nova.world.block.behavior.Wall
 import xyz.xenondevs.nova.world.block.state.model.ShapedBackingStateConfigType
-import xyz.xenondevs.nova.world.block.state.model.SpruceDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.SpruceFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.SpruceTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WarpedDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WarpedFenceGatePoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WarpedTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperBarsBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperDoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperDoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperLanternBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperTrapdoorPoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCopperTrapdoorUnpoweredBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCutCopperSlabBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredCutCopperStairsBackingState
-import xyz.xenondevs.nova.world.block.state.model.WeatheredLightningRodBackingState
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.AXIS
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 
 /**
- * Pools of real vanilla shaped blocks whose duplicate/unused states (e.g. `petrified_oak_slab`,
- * unwaxed copper variants masked to waxed copper, or `powered=true` door/trapdoor/fence-gate
- * states masked to `powered=false`) can be allocated to custom blocks **first** with zero display
- * entities and zero state stealing.
+ * Shaped backing pools for non-full-cube custom building-set blocks, aligned with the
+ * Minecraft 26.3 zero-worldgen backing block specification.
  *
- * Only once every real slot in a pool has been claimed do additional custom blocks automatically
- * fall back to entity-backed state stealing using [fallbackStateSelector].
+ * Each pool routes custom block states onto an audited shared vanilla collider (via
+ * [fallbackStateSelector], configurable for craftable bases under
+ * `resource_pack.generation.backing_blocks`) and optionally routes full-cube states
+ * (such as double slabs) to a real state-backed category like [BackingStateCategory.NOTE_BLOCK].
+ *
+ * Keeping [slots] free of risky unwaxed-copper and hand-openable door/trapdoor/gate overrides
+ * avoids client-side oxidation/wax/toggle prediction bugs and prevents state-stealing collisions
+ * across multiple custom blocks and addons.
  */
 enum class ShapedBackingPool(
     internal val slots: List<ShapedBackingStateConfigType<*>>,
@@ -102,165 +38,138 @@ enum class ShapedBackingPool(
     internal val fallbackStateBackedPredicate: (BlockSelectorScope.() -> Boolean)? = null,
     internal val fallbackStateBackedCategory: BackingStateCategory? = null
 ) {
-    
+
     /**
-     * 5 real slab slots (`petrified_oak_slab` + 4 unwaxed cut copper slabs).
-     * Overflow slabs fall back to `NOTE_BLOCK` for double slabs and state-stealing on
-     * `waxed_weathered_cut_copper_slab` for single slabs.
+     * Slabs: double slabs use real [BackingStateCategory.NOTE_BLOCK] states (zero display entities),
+     * while single slabs use shared `petrified_oak_slab` (unobtainable in survival, zero worldgen).
      */
     SLAB(
-        slots = listOf(
-            PetrifiedOakSlabBackingState,
-            CutCopperSlabBackingState,
-            ExposedCutCopperSlabBackingState,
-            WeatheredCutCopperSlabBackingState,
-            OxidizedCutCopperSlabBackingState
-        ),
-        fallbackStateSelector = Slab.collider(BlockTypeEntries.WAXED_WEATHERED_CUT_COPPER_SLAB),
+        slots = emptyList(),
+        fallbackStateSelector = Slab.collider(),
         fallbackStateBackedPredicate = Slab.isDouble,
         fallbackStateBackedCategory = BackingStateCategory.NOTE_BLOCK
     ),
-    
+
     /**
-     * 4 real stairs slots (4 unwaxed cut copper stairs masked to waxed).
-     * Overflow stairs fall back to state-stealing on `waxed_weathered_cut_copper_stairs`.
+     * Stairs: shared configurable craftable stair collider (default `end_stone_brick_stairs`,
+     * zero worldgen in Minecraft 26.3).
      */
     STAIRS(
-        slots = listOf(
-            CutCopperStairsBackingState,
-            ExposedCutCopperStairsBackingState,
-            WeatheredCutCopperStairsBackingState,
-            OxidizedCutCopperStairsBackingState
-        ),
-        fallbackStateSelector = Stairs.collider(BlockTypeEntries.WAXED_WEATHERED_CUT_COPPER_STAIRS)
+        slots = emptyList(),
+        fallbackStateSelector = Stairs.collider()
     ),
-    
+
     /**
-     * 21 real door slots (`iron_door[powered=true]`, 8 unwaxed copper door slots, and 12 wooden
-     * `powered=true` door slots).
-     * Overflow doors fall back to state-stealing on `waxed_weathered_copper_door`.
+     * Doors: shared `iron_door` impossible states (`powered == !open`, 32 states never produced
+     * by survival vanilla doors and zero client right-click toggle prediction).
      */
     DOOR(
-        slots = listOf(
-            IronDoorPoweredBackingState,
-            CopperDoorUnpoweredBackingState,
-            CopperDoorPoweredBackingState,
-            ExposedCopperDoorUnpoweredBackingState,
-            ExposedCopperDoorPoweredBackingState,
-            WeatheredCopperDoorUnpoweredBackingState,
-            WeatheredCopperDoorPoweredBackingState,
-            OxidizedCopperDoorUnpoweredBackingState,
-            OxidizedCopperDoorPoweredBackingState,
-            PaleOakDoorPoweredBackingState,
-            MangroveDoorPoweredBackingState,
-            CherryDoorPoweredBackingState,
-            BambooDoorPoweredBackingState,
-            WarpedDoorPoweredBackingState,
-            CrimsonDoorPoweredBackingState,
-            AcaciaDoorPoweredBackingState,
-            DarkOakDoorPoweredBackingState,
-            JungleDoorPoweredBackingState,
-            BirchDoorPoweredBackingState,
-            SpruceDoorPoweredBackingState,
-            OakDoorPoweredBackingState
-        ),
-        fallbackStateSelector = Door.collider(BlockTypeEntries.WAXED_WEATHERED_COPPER_DOOR)
+        slots = emptyList(),
+        fallbackStateSelector = Door.collider()
     ),
-    
+
     /**
-     * 21 real trapdoor slots (`iron_trapdoor[powered=true]`, 8 unwaxed copper trapdoor slots,
-     * and 12 wooden `powered=true` trapdoor slots).
-     * Overflow trapdoors fall back to state-stealing on `waxed_weathered_copper_trapdoor`.
+     * Trapdoors: shared `iron_trapdoor` impossible states (`powered == !open`, 32 states never
+     * produced by survival vanilla trapdoors and zero client right-click toggle prediction).
      */
     TRAPDOOR(
-        slots = listOf(
-            IronTrapdoorPoweredBackingState,
-            CopperTrapdoorUnpoweredBackingState,
-            CopperTrapdoorPoweredBackingState,
-            ExposedCopperTrapdoorUnpoweredBackingState,
-            ExposedCopperTrapdoorPoweredBackingState,
-            WeatheredCopperTrapdoorUnpoweredBackingState,
-            WeatheredCopperTrapdoorPoweredBackingState,
-            OxidizedCopperTrapdoorUnpoweredBackingState,
-            OxidizedCopperTrapdoorPoweredBackingState,
-            PaleOakTrapdoorPoweredBackingState,
-            MangroveTrapdoorPoweredBackingState,
-            CherryTrapdoorPoweredBackingState,
-            BambooTrapdoorPoweredBackingState,
-            WarpedTrapdoorPoweredBackingState,
-            CrimsonTrapdoorPoweredBackingState,
-            AcaciaTrapdoorPoweredBackingState,
-            DarkOakTrapdoorPoweredBackingState,
-            JungleTrapdoorPoweredBackingState,
-            BirchTrapdoorPoweredBackingState,
-            SpruceTrapdoorPoweredBackingState,
-            OakTrapdoorPoweredBackingState
-        ),
-        fallbackStateSelector = Trapdoor.collider(BlockTypeEntries.WAXED_WEATHERED_COPPER_TRAPDOOR)
+        slots = emptyList(),
+        fallbackStateSelector = Trapdoor.collider()
     ),
-    
+
     /**
-     * 12 real fence gate slots (all 12 wooden fence gates with `powered=true`, masked to `powered=false`).
-     * Overflow fence gates fall back to state-stealing on `mangrove_fence_gate[powered=false]`.
+     * Fences: shared configurable craftable fence collider (default `crimson_fence`, zero worldgen).
+     */
+    FENCE(
+        slots = emptyList(),
+        fallbackStateSelector = Fence.collider()
+    ),
+
+    /**
+     * Fence gates: shared configurable craftable fence gate collider (default `crimson_fence_gate`,
+     * zero worldgen, `powered=false`).
      */
     FENCE_GATE(
-        slots = listOf(
-            PaleOakFenceGatePoweredBackingState,
-            MangroveFenceGatePoweredBackingState,
-            CherryFenceGatePoweredBackingState,
-            BambooFenceGatePoweredBackingState,
-            WarpedFenceGatePoweredBackingState,
-            CrimsonFenceGatePoweredBackingState,
-            AcaciaFenceGatePoweredBackingState,
-            DarkOakFenceGatePoweredBackingState,
-            JungleFenceGatePoweredBackingState,
-            BirchFenceGatePoweredBackingState,
-            SpruceFenceGatePoweredBackingState,
-            OakFenceGatePoweredBackingState
-        ),
-        fallbackStateSelector = FenceGate.collider(BlockTypeEntries.MANGROVE_FENCE_GATE)
+        slots = emptyList(),
+        fallbackStateSelector = FenceGate.collider()
     ),
-    
+
     /**
-     * 4 real lantern slots (4 unwaxed copper lanterns masked to waxed).
-     * Overflow lanterns fall back to state-stealing on `waxed_weathered_copper_lantern`.
+     * Walls: shared configurable craftable wall collider (default `end_stone_brick_wall`,
+     * zero worldgen; degenerate `up=false, all=none` state is never stolen).
+     */
+    WALL(
+        slots = emptyList(),
+        fallbackStateSelector = Wall.collider()
+    ),
+
+    /**
+     * Buttons: shared configurable craftable button collider (default `crimson_button`, zero worldgen).
+     */
+    BUTTON(
+        slots = emptyList(),
+        fallbackStateSelector = Button.collider()
+    ),
+
+    /**
+     * Pressure plates: shared configurable craftable pressure plate collider
+     * (default `crimson_pressure_plate`, zero worldgen).
+     */
+    PRESSURE_PLATE(
+        slots = emptyList(),
+        fallbackStateSelector = PressurePlate.collider()
+    ),
+
+    /**
+     * Lanterns: shared configurable craftable lantern collider
+     * (default `waxed_weathered_copper_lantern`, zero worldgen).
      */
     LANTERN(
-        slots = listOf(
-            CopperLanternBackingState,
-            ExposedCopperLanternBackingState,
-            WeatheredCopperLanternBackingState,
-            OxidizedCopperLanternBackingState
-        ),
-        fallbackStateSelector = Lantern.collider(BlockTypeEntries.WAXED_WEATHERED_COPPER_LANTERN)
+        slots = emptyList(),
+        fallbackStateSelector = Lantern.collider()
     ),
-    
+
     /**
-     * 4 real pane / bars slots (4 unwaxed copper bars masked to waxed).
-     * Overflow panes fall back to state-stealing on `waxed_weathered_copper_bars`.
+     * Panes / bars: shared configurable craftable bars collider
+     * (default `waxed_weathered_copper_bars`, zero worldgen).
      */
     PANE(
-        slots = listOf(
-            CopperBarsBackingState,
-            ExposedCopperBarsBackingState,
-            WeatheredCopperBarsBackingState,
-            OxidizedCopperBarsBackingState
-        ),
-        fallbackStateSelector = Pane.collider(BlockTypeEntries.WAXED_WEATHERED_COPPER_BARS)
+        slots = emptyList(),
+        fallbackStateSelector = Pane.collider()
     ),
-    
+
     /**
-     * 4 real 6-direction rod/cluster slots (4 unwaxed lightning rods with `powered=false` masked to waxed).
-     * Overflow blocks fall back to state-stealing on `waxed_weathered_lightning_rod`.
+     * 6-way directional rods / clusters: shared configurable craftable rod collider
+     * (default `waxed_weathered_lightning_rod`, zero worldgen).
      */
     DIRECTIONAL_ROD(
-        slots = listOf(
-            LightningRodBackingState,
-            ExposedLightningRodBackingState,
-            WeatheredLightningRodBackingState,
-            OxidizedLightningRodBackingState
-        ),
-        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.WAXED_WEATHERED_LIGHTNING_ROD)
+        slots = emptyList(),
+        fallbackStateSelector = DirectionalAttached.collider()
+    ),
+
+    /**
+     * 3-axis thin rods / chains (`3x16x3`): shared configurable craftable chain collider
+     * (default `waxed_weathered_copper_chain`, zero worldgen).
+     */
+    CHAIN(
+        slots = emptyList(),
+        fallbackStateSelector = {
+            val data = BackingBlockConfig.chain()
+            data.axis = getPropertyValueOrNull(AXIS) ?: Axis.Y
+            if (data is Waterlogged) {
+                data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            }
+            data
+        }
+    ),
+
+    /**
+     * Small `6x6x6` floor decorations / pots: shared configurable craftable flower pot collider
+     * (default `potted_wither_rose`, zero worldgen).
+     */
+    POT(
+        slots = emptyList(),
+        fallbackStateSelector = { BackingBlockConfig.pot() }
     );
-    
+
 }

@@ -48,20 +48,20 @@ open class DoubleWaterPlant(
     private val forbidMagma: Boolean = true,
     private val customFloorCheck: ((Block) -> Boolean)? = null
 ) : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(DOUBLE_BLOCK_HALF)
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { FluidFlowMode.BLOCK }
-    
+
     override fun getFixedFluid(state: NovaBlockState): Fluid = Fluid.WATER
-    
+
     override fun canPlaceLiquid(block: Block, state: NovaBlockState): Boolean = false
-    
+
     override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
         type == PathComputationType.WATER
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         if (block.y >= block.world.maxHeight - 1)
             return false
@@ -72,10 +72,14 @@ open class DoubleWaterPlant(
             return false
         return isValidFloor(block.getRelative(BlockFace.DOWN))
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState =
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState =
         state.clone().apply { this[DOUBLE_BLOCK_HALF] = Bisected.Half.BOTTOM }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         return if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
             val below = block.getRelative(BlockFace.DOWN).blockData as? NovaBlockState ?: return false
@@ -84,14 +88,14 @@ open class DoubleWaterPlant(
             isValidFloor(block.getRelative(BlockFace.DOWN))
         }
     }
-    
+
     override fun handlePlace(block: Block, state: NovaBlockState, ctx: Context<BlockPlace>) {
         if (state[DOUBLE_BLOCK_HALF] != Bisected.Half.BOTTOM)
             return
         val upper = state.clone().apply { this[DOUBLE_BLOCK_HALF] = Bisected.Half.TOP }
         block.getRelative(BlockFace.UP).setBlockData(upper, true)
     }
-    
+
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
         val level = block.world.serverLevel
         if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
@@ -102,7 +106,7 @@ open class DoubleWaterPlant(
             }
         }
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -125,7 +129,7 @@ open class DoubleWaterPlant(
         }
         return state
     }
-    
+
     protected open fun isValidFloor(floor: Block): Boolean {
         if (customFloorCheck != null)
             return customFloorCheck.invoke(floor)
@@ -134,20 +138,20 @@ open class DoubleWaterPlant(
             return false
         return nmsState.isFaceSturdy(floor.world.serverLevel, floor.nmsPos, Direction.UP, SupportType.FULL)
     }
-    
+
     companion object : DoubleWaterPlant() {
-        
+
         /**
          * Creates a bootstrap-safe underwater `stateSelector` for `NovaBlockBuilder.entityBacked`
          * using the shared `dead_tube_coral[waterlogged=true]` collider (never steals ocean tall seagrass).
          *
-         * Prefer `stateBacked(BackingStateCategory.DEAD_CORAL, BackingStateCategory.KELP)` first for
+         * Prefer `stateBacked(BackingStateCategory.KELP)` first for
          * zero-entity real underwater plant states.
          */
         fun collider(): BlockSelectorScope.() -> BlockData = {
             SharedPlantColliders.deadCoralWaterlogged()
         }
-        
+
         /**
          * Creates a bootstrap-safe underwater `stateSelector` for `NovaBlockBuilder.entityBacked`
          * mapping [DOUBLE_BLOCK_HALF] onto an explicit vanilla [baseBlock].
@@ -159,7 +163,7 @@ open class DoubleWaterPlant(
             }
             data
         }
-        
+
     }
-    
+
 }

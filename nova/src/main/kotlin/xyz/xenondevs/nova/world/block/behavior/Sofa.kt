@@ -16,7 +16,7 @@ import org.bukkit.block.data.type.Stairs as BukkitStairs
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.axis
@@ -49,18 +49,22 @@ enum class SofaShape {
 open class Sofa(
     private val waterloggable: Boolean = true
 ) : BlockBehavior {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = buildSet {
             add(FACING_HORIZONTAL)
             add(SHAPE)
             if (waterloggable) add(WATERLOGGED)
         }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { if (waterloggable) FluidFlowMode.WATERLOG_OUT else FluidFlowMode.BLOCK }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val facing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
             ?.calculateYaw()
             ?.let(BlockFaceUtils::toCartesianFace)
@@ -76,8 +80,13 @@ open class Sofa(
             }
         }
     }
-    
-    override fun updateShape(block: Block, state: NovaBlockState, neighbor: Block, neighborState: BlockData): NovaBlockState {
+
+    override fun updateShape(
+        block: Block,
+        state: NovaBlockState,
+        neighbor: Block,
+        neighborState: BlockData
+    ): NovaBlockState {
         val dir = BlockFaceUtils.determineBlockFaceBetween(block, neighbor) ?: return state
         if (dir.axis == Axis.Y)
             return state
@@ -87,23 +96,23 @@ open class Sofa(
             return state
         return state.clone().apply { this[SHAPE] = newShape }
     }
-    
+
     private fun computeShape(block: Block, facing: BlockFace): SofaShape {
         val behind = block.getRelative(facing.oppositeFace).blockData as? NovaBlockState
         val behindFacing = if (behind != null && behind[SHAPE] != null) behind[FACING_HORIZONTAL] else null
         if (behindFacing == null || behindFacing.axis == facing.axis)
             return SofaShape.STRAIGHT
-        
+
         val side = block.getRelative(behindFacing).blockData as? NovaBlockState
         val sideFacing = if (side != null && side[SHAPE] != null) side[FACING_HORIZONTAL] else null
         if (sideFacing == facing)
             return SofaShape.STRAIGHT
-        
+
         return resolveCornerShape(facing, behindFacing)
     }
-    
+
     companion object : Sofa() {
-        
+
         /**
          * Block-state property holding the modular sofa shape (`straight`, `inner_left`, `inner_right`).
          */
@@ -113,20 +122,32 @@ open class Sofa(
             SofaShape.INNER_LEFT,
             SofaShape.INNER_RIGHT
         )
-        
+
         internal fun resolveCornerShape(facing: BlockFace, behindFacing: BlockFace): SofaShape =
             when (behindFacing) {
                 facing.nextCartesianCounterclockwise -> SofaShape.INNER_LEFT
                 facing.nextCartesianClockwise -> SofaShape.INNER_RIGHT
                 else -> SofaShape.STRAIGHT
             }
-        
+
         /**
          * Creates a bootstrap-safe stair-shaped collider `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * so players get accurate seat + backrest collision boxes.
+         * using the configured stair backing block (`resource_pack.generation.backing_blocks.stairs`,
+         * defaulting to `minecraft:end_stone_brick_stairs`) so players get accurate seat + backrest collision boxes.
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.WAXED_WEATHERED_CUT_COPPER_STAIRS): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitStairs
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applySofaProperties(BackingBlockConfig.stairs())
+        }
+
+        /**
+         * Creates a bootstrap-safe stair-shaped collider `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla stair [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applySofaProperties(baseBlock.get().createBlockData() as BukkitStairs)
+        }
+
+        private fun BlockSelectorScope.applySofaProperties(data: BukkitStairs): BukkitStairs {
             data.facing = (getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH).oppositeFace
             data.half = org.bukkit.block.data.Bisected.Half.BOTTOM
             data.shape = when (getPropertyValueOrNull(SHAPE)) {
@@ -135,9 +156,9 @@ open class Sofa(
                 else -> BukkitStairs.Shape.STRAIGHT
             }
             data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
-            data
+            return data
         }
-        
+
     }
-    
+
 }

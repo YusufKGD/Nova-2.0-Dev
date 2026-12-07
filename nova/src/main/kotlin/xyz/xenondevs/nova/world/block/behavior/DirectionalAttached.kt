@@ -18,7 +18,7 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
@@ -55,23 +55,27 @@ open class DirectionalAttached(
     private val allowedHostBlocks: Set<RegistryEntry.Paper<BlockType>> = emptySet(),
     private val blacklistMode: Boolean = false
 ) : BlockBehavior {
-    
+
     val facingProperty: BlockStateProperty<BlockFace>
         get() = if (sixDirections) FACING_CARTESIAN else FACING_HORIZONTAL
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = buildSet {
             add(facingProperty)
             if (waterloggable) add(WATERLOGGED)
         }
-    
+
     override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
         get() = { if (waterloggable) FluidFlowMode.WATERLOG_OUT else FluidFlowMode.BREAK }
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean =
         canSurvive(block, data)
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState {
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState {
         val candidates = buildList {
             val clicked = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
             if (clicked != null && isAllowedDirection(clicked)) add(clicked)
@@ -88,12 +92,12 @@ open class DirectionalAttached(
             }
         }
     }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val facing = state[facingProperty] ?: return false
         return isValidHost(block.getRelative(facing.oppositeFace), facing)
     }
-    
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -108,13 +112,13 @@ open class DirectionalAttached(
         }
         return state
     }
-    
+
     private fun isAllowedDirection(face: BlockFace): Boolean =
         face in allowedFaces()
-    
+
     private fun allowedFaces(): List<BlockFace> =
         if (sixDirections) ALL_FACES else HORIZONTAL_FACES
-    
+
     private fun isValidHost(host: Block, outwardFace: BlockFace): Boolean {
         val nmsState = host.blockData.nmsBlockState
         if (nmsState.isAir)
@@ -127,31 +131,49 @@ open class DirectionalAttached(
         if (allowedHostTags.isEmpty() && allowedHostBlocks.isEmpty())
             return true
         val matched = allowedHostTags.any { nmsState.`is`(it) } ||
-            allowedHostBlocks.any { nmsState.`is`(it.get().nmsBlock) }
+                allowedHostBlocks.any { nmsState.`is`(it.get().nmsBlock) }
         return if (blacklistMode) !matched else matched
     }
-    
+
     companion object : DirectionalAttached() {
-        
+
         private val HORIZONTAL_FACES = listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-        private val ALL_FACES = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
-        
+        private val ALL_FACES =
+            listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST)
+
         /**
-         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to [BlockTypeEntries.AMETHYST_CLUSTER]).
+         * Creates a bootstrap-safe 6-way directional `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using the configured directional rod backing block
+         * (`resource_pack.generation.backing_blocks.directional_rod`, defaulting to
+         * `minecraft:waxed_weathered_lightning_rod`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.AMETHYST_CLUSTER): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData()
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyDirectionalProperties(BackingBlockConfig.directionalRod())
+        }
+
+        /**
+         * Creates a bootstrap-safe directional `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyDirectionalProperties(baseBlock.get().createBlockData())
+        }
+
+        private fun BlockSelectorScope.applyDirectionalProperties(data: BlockData): BlockData {
             if (data is org.bukkit.block.data.Directional) {
-                val f = getPropertyValueOrNull(FACING_CARTESIAN) ?: getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.UP
+                val f = getPropertyValueOrNull(FACING_CARTESIAN) ?: getPropertyValueOrNull(FACING_HORIZONTAL)
+                ?: BlockFace.UP
                 if (f in data.faces) data.facing = f
+            }
+            if (data is org.bukkit.block.data.Powerable) {
+                data.isPowered = false
             }
             if (data is org.bukkit.block.data.Waterlogged) {
                 data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
             }
-            data
+            return data
         }
-        
+
     }
-    
+
 }

@@ -20,6 +20,7 @@ import org.bukkit.GameEvent
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.FaceAttachable
 import org.bukkit.block.data.type.Switch as BukkitSwitch
@@ -31,7 +32,6 @@ import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.axis
@@ -65,47 +65,47 @@ open class Button(
     private val clickOnSound: Key = Key.key("minecraft", "block.wooden_button.click_on"),
     private val clickOffSound: Key = Key.key("minecraft", "block.wooden_button.click_off")
 ) : FaceAttached() {
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(ATTACH_FACE, FACING_HORIZONTAL, POWERED)
-    
+
     override val tags = provider { setOf(BlockTypeTags.BUTTONS) }
-    
+
     override fun isSignalSource(state: NovaBlockState): Boolean = true
-    
+
     override fun getSignal(block: Block, state: NovaBlockState, direction: BlockFace): Int =
         computeSignal(state[POWERED] == true)
-    
+
     override fun getDirectSignal(block: Block, state: NovaBlockState, direction: BlockFace): Int {
         val connected = getConnectedDirection(state) ?: return 0
         return computeDirectSignal(state[POWERED] == true, connected, direction)
     }
-    
+
     override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         if (state[POWERED] != true) {
             press(block, state, ctx[BlockInteract.SOURCE_PLAYER])
         }
         return InteractionResult.Success(swing = true)
     }
-    
+
     override fun handleScheduledTick(block: Block, state: NovaBlockState) {
         if (state[POWERED] == true) {
             checkPressed(block, state)
         }
     }
-    
+
     override fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) {
         if (canBeActivatedByArrows && state[POWERED] != true) {
             checkPressed(block, state)
         }
     }
-    
+
     override fun handlePostRemove(block: Block, state: NovaBlockState, movedByPiston: Boolean) {
         if (!movedByPiston && state[POWERED] == true) {
             updateNeighbors(block, state)
         }
     }
-    
+
     private fun press(block: Block, state: NovaBlockState, source: Entity?) {
         val poweredState = state.clone().apply { this[POWERED] = true }
         block.setBlockData(poweredState, true)
@@ -114,7 +114,7 @@ open class Button(
         playSound(block, poweredState, true, source)
         block.world.sendGameEvent(source, GameEvent.BLOCK_ACTIVATE, Vector(block.x, block.y, block.z))
     }
-    
+
     private fun checkPressed(block: Block, state: NovaBlockState) {
         val level = block.world.serverLevel
         val pos = block.nmsPos
@@ -128,7 +128,7 @@ open class Button(
                 EntitySelector.NO_SPECTATORS
             ).firstOrNull()
         } else null
-        
+
         val shouldBeOn = arrow != null
         val wasOn = state[POWERED] == true
         if (shouldBeOn != wasOn) {
@@ -146,7 +146,7 @@ open class Button(
             block.scheduleTick(ticksToStayPressed)
         }
     }
-    
+
     private fun updateNeighbors(block: Block, state: NovaBlockState) {
         val connected = getConnectedDirection(state) ?: return
         val opposite = connected.oppositeFace
@@ -164,7 +164,7 @@ open class Button(
         level.updateNeighborsAt(pos, nmsBlock, orientation)
         level.updateNeighborsAt(pos.relative(nmsOpposite), nmsBlock, orientation)
     }
-    
+
     private fun playSound(block: Block, state: NovaBlockState, on: Boolean, source: Entity? = null) {
         val sound = if (on) clickOnSound else clickOffSound
         val except = if (SoundEngine.shouldExcludeInteractingPlayer(state, on)) {
@@ -181,9 +181,9 @@ open class Button(
             if (on) 0.6f else 0.5f
         )
     }
-    
+
     companion object : Button() {
-        
+
         /**
          * Stone-button preset (20-tick press duration, not activatable by arrows, stone click sounds).
          */
@@ -193,25 +193,41 @@ open class Button(
             clickOnSound = Key.key("minecraft", "block.stone_button.click_on"),
             clickOffSound = Key.key("minecraft", "block.stone_button.click_off")
         )
-        
+
         /**
          * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this button's
-         * `face`, `facing`, and `powered` properties onto the given vanilla button [baseBlock]
-         * (defaulting to [BlockTypeEntries.MANGROVE_BUTTON]).
+         * `face`, `facing`, and `powered` properties onto the configured vanilla button backing
+         * block (`resource_pack.generation.backing_blocks.button`, defaulting to
+         * `minecraft:crimson_button`).
          */
-        fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.MANGROVE_BUTTON): BlockSelectorScope.() -> BlockData = {
-            val data = baseBlock.get().createBlockData() as BukkitSwitch
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            applyButtonProperties(BackingBlockConfig.button())
+        }
+
+        /**
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this button's
+         * `face`, `facing`, and `powered` properties onto an explicit vanilla button [baseBlock].
+         */
+        fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
+            applyButtonProperties(baseBlock.get().createBlockData() as BukkitSwitch)
+        }
+
+        private fun BlockSelectorScope.applyButtonProperties(data: BukkitSwitch): BukkitSwitch {
             data.attachedFace = getPropertyValueOrNull(ATTACH_FACE) ?: FaceAttachable.AttachedFace.WALL
             data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
             data.isPowered = getPropertyValueOrNull(POWERED) ?: false
-            data
+            return data
         }
-        
+
         internal fun computeSignal(powered: Boolean): Int = if (powered) 15 else 0
-        
-        internal fun computeDirectSignal(powered: Boolean, connectedDirection: BlockFace, queryDirection: BlockFace): Int =
+
+        internal fun computeDirectSignal(
+            powered: Boolean,
+            connectedDirection: BlockFace,
+            queryDirection: BlockFace
+        ): Int =
             if (powered && connectedDirection == queryDirection) 15 else 0
-        
+
     }
-    
+
 }
