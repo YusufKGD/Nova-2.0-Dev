@@ -1,6 +1,7 @@
 package xyz.xenondevs.nova.world.block.behavior
 
 import org.bukkit.Axis
+import org.bukkit.DyeColor
 import org.bukkit.Fluid
 import org.bukkit.TreeType
 import org.bukkit.block.BlockFace
@@ -9,6 +10,7 @@ import org.bukkit.block.data.FaceAttachable
 import org.bukkit.block.data.type.Door as BukkitDoor
 import org.bukkit.block.data.type.Slab as BukkitSlab
 import org.bukkit.block.data.type.Wall as BukkitWall
+import org.bukkit.block.sign.Side
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.entries.ItemTypeEntries
+import xyz.xenondevs.nova.world.block.tileentity.SignTileEntity
 import xyz.xenondevs.nova.world.item.behavior.PlaceOnLiquid
 import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.ShapedBackingPool
@@ -311,6 +314,8 @@ class VanillaBlockBehaviorsTest {
         ExperienceDrops(3..7)
         Sittable(seatHeight = 0.5)
         Sofa.collider()
+        Sign.collider()
+        HangingSign.collider()
         PlaceOnLiquid(BlockTypeEntries.LILY_PAD, onWater = true, onLava = true)
     }
 
@@ -496,7 +501,7 @@ class VanillaBlockBehaviorsTest {
     @Test
     fun `audited backing pools, wall degenerate-state guard, and plant categories are bootstrap-safe`() {
         // Shaped pools route cleanly to audited shared colliders without risky unwaxed-copper or wooden door real slots
-        assertEquals(14, ShapedBackingPool.entries.size)
+        assertEquals(16, ShapedBackingPool.entries.size)
         for (pool in ShapedBackingPool.entries) {
             assertTrue(pool.slots.isEmpty(), "Expected no risky real slots in ${pool.name}")
         }
@@ -546,6 +551,50 @@ class VanillaBlockBehaviorsTest {
         // FloatingPlant and Multiface zero-arg colliders are bootstrap-safe (do not touch server registries)
         assertNotNull(FloatingPlant.collider())
         assertNotNull(Multiface.collider())
+    }
+
+    @Test
+    fun `sign and hanging sign resolve front-back side, text yaw, layouts, and dye mappings`() {
+        // Front / back dot product check
+        assertEquals(Side.FRONT, Sign.resolveSideFromDelta(BlockFace.SOUTH, 0.0, 2.0))
+        assertEquals(Side.BACK, Sign.resolveSideFromDelta(BlockFace.SOUTH, 0.0, -2.0))
+        assertEquals(Side.FRONT, Sign.resolveSideFromDelta(BlockFace.NORTH, 0.0, -1.5))
+        assertEquals(Side.BACK, Sign.resolveSideFromDelta(BlockFace.NORTH, 0.0, 1.5))
+        assertEquals(Side.FRONT, Sign.resolveSideFromDelta(BlockFace.EAST, 1.0, 0.0))
+        assertEquals(Side.BACK, Sign.resolveSideFromDelta(BlockFace.EAST, -1.0, 0.0))
+        assertEquals(Side.FRONT, Sign.resolveSideFromDelta(BlockFace.WEST, -1.0, 0.0))
+        assertEquals(Side.BACK, Sign.resolveSideFromDelta(BlockFace.WEST, 1.0, 0.0))
+
+        // TextDisplay yaw mapping
+        assertEquals(0f, Sign.facingToTextYaw(BlockFace.SOUTH))
+        assertEquals(90f, Sign.facingToTextYaw(BlockFace.WEST))
+        assertEquals(180f, Sign.facingToTextYaw(BlockFace.NORTH))
+        assertEquals(-90f, Sign.facingToTextYaw(BlockFace.EAST))
+
+        // HangingSign perpendicular rotation helpers
+        assertEquals(BlockFace.EAST, HangingSign.rotateCW(BlockFace.NORTH))
+        assertEquals(BlockFace.SOUTH, HangingSign.rotateCW(BlockFace.EAST))
+        assertEquals(BlockFace.WEST, HangingSign.rotateCW(BlockFace.SOUTH))
+        assertEquals(BlockFace.NORTH, HangingSign.rotateCW(BlockFace.WEST))
+        assertEquals(BlockFace.WEST, HangingSign.rotateCCW(BlockFace.NORTH))
+        assertEquals(BlockFace.SOUTH, HangingSign.rotateCCW(BlockFace.WEST))
+        assertEquals(BlockFace.EAST, HangingSign.rotateCCW(BlockFace.SOUTH))
+        assertEquals(BlockFace.NORTH, HangingSign.rotateCCW(BlockFace.EAST))
+
+        // Layouts match vanilla standing/wall/hanging coordinates
+        assertEquals(SignTextLayout.VANILLA_SIGN.primaryLayout, SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.FLOOR))
+        assertEquals(SignTextLayout.VANILLA_SIGN.wallLayout, SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL))
+        assertEquals(SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout, SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.CEILING))
+        assertEquals(SignTextLayout.VANILLA_HANGING_SIGN.wallLayout, SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL))
+        assertTrue(SignTextLayout.VANILLA_SIGN.primaryLayout.frontOffset > 0.0)
+        assertTrue(SignTextLayout.VANILLA_SIGN.primaryLayout.backOffset < 0.0)
+        assertTrue(SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout.frontOffset > 0.0)
+        assertTrue(SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout.backOffset < 0.0)
+
+        // SignTileEntity component formatting (4 lines joined)
+        val comp = SignTileEntity.buildSideComponent(listOf("Hello", "World"), DyeColor.RED)
+        assertEquals("Hello\nWorld\n\n", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(comp))
+        assertNotNull(comp.color())
     }
 
 }

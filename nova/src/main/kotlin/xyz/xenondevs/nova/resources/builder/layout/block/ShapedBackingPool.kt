@@ -8,9 +8,11 @@ import xyz.xenondevs.nova.world.block.behavior.DirectionalAttached
 import xyz.xenondevs.nova.world.block.behavior.Door
 import xyz.xenondevs.nova.world.block.behavior.Fence
 import xyz.xenondevs.nova.world.block.behavior.FenceGate
+import xyz.xenondevs.nova.world.block.behavior.HangingSign
 import xyz.xenondevs.nova.world.block.behavior.Lantern
 import xyz.xenondevs.nova.world.block.behavior.Pane
 import xyz.xenondevs.nova.world.block.behavior.PressurePlate
+import xyz.xenondevs.nova.world.block.behavior.Sign
 import xyz.xenondevs.nova.world.block.behavior.Slab
 import xyz.xenondevs.nova.world.block.behavior.Stairs
 import xyz.xenondevs.nova.world.block.behavior.Trapdoor
@@ -170,6 +172,24 @@ enum class ShapedBackingPool(
     POT(
         slots = emptyList(),
         fallbackStateSelector = { BackingBlockConfig.pot() }
+    ),
+    
+    /**
+     * Standing and wall signs: floor standing uses `pitcher_crop[half=upper, age=4]` (`10x15x10`
+     * centered, non-solid), wall sign uses flush wall `BackingBlockConfig.button()` (non-solid).
+     */
+    SIGN(
+        slots = emptyList(),
+        fallbackStateSelector = Sign.collider()
+    ),
+    
+    /**
+     * Ceiling and wall hanging signs: uses `pitcher_crop[half=upper, age=4]` (`10x15x10` centered,
+     * non-solid, covering both the hanging board and chains).
+     */
+    HANGING_SIGN(
+        slots = emptyList(),
+        fallbackStateSelector = HangingSign.collider()
     );
 
 }

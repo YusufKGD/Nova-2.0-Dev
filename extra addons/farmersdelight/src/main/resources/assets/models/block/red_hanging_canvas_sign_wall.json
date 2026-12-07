@@ -1,0 +1,6 @@
+{
+  "parent": "farmersdelight:block/template_hanging_canvas_wall_sign",
+  "textures": {
+    "sign": "farmersdelight:block/signs/hanging/canvas_red"
+  }
+}

@@ -1,7 +1,7 @@
 # Nova 2.0 Engineering Technical Summary & Audit Report
 
 **Target Platform:** Paper / Purpur `26.3` (`io.papermc.paper:dev-bundle:26.3.build.273-stable`), Kotlin `2.4.21`, JDK `25`, Origami Mixin/AccessWidener  
-**Build & Test Status:** `168/168` JUnit tests passing (`:nova:test`), Origami Mixin verification passing (`:nova:_oriMixin`), both `Nova-0.25.0-alpha.10+MC-26.3.jar` and `NovaShowcase-1.0.0+Nova-0.25.jar` compiled and packaged cleanly.
+**Build & Test Status:** `177/177` JUnit tests passing (`:nova:test`), Origami Mixin verification passing (`:nova:_oriMixin`), `Nova-0.25.0-alpha.10+MC-26.3.jar`, `NovaShowcase`, and `DelightAddons` (`farmersdelight`, `rusticdelight`, `brewinandchewin`) compiled and packaged cleanly.
 
 This document summarizes everything implemented across the new Nova 2.0 block, fluid, lighting, display-entity, projectile, and trident subsystems—**including a candid audit of known limitations, unverified runtime paths, and areas that merit manual review/playtesting**.
 
@@ -77,6 +77,7 @@ This document summarizes everything implemented across the new Nova 2.0 block, f
 - **`Bouncy.kt`**: Slime/trampoline/cushion fall-damage scaling, bounce launch, and optional sticky walking via `BlockBehavior.handleFallOn` & `handleStepOn`.
 - **`ExperienceDrops.kt`**: Configurable `IntRange` XP orb drops respecting Silk Touch (custom ores).
 - **`Sittable.kt`** & **`Sofa.kt`**: 100% genuine block-based seating and modular auto-corner sofas on real `NovaBlock`s (normal hardness, mining, colliders, drops—no entity-only furniture hacks) with automatic seat entity lifecycle cleanup.
+- **`Sign.kt`** (`Sign`, `HangingSign`, `SignTextLayout`, `SignFaceLayout`) + **`SignTileEntity.kt`** + **`SignEditorManager.kt`**: First-class vanilla-parity Standing/Wall Signs and Ceiling/Wall Hanging Signs. Supports native Minecraft `SignEditScreen` / `HangingSignEditScreen` on placement and right-click (via temporary client-only vanilla sign block state + pre-populated `SignBlockEntity` data packet, firing Bukkit's `SignChangeEvent`), double-sided 4-line persisted text rendered via zero-tick reactive `PacketTextDisplay` entities (zero entities on blank sides), honeycomb waxing, 16 vanilla dyes, Glow Ink / Ink Sac, waterlogging, and zero-worldgen `ShapedBackingPool.SIGN` / `ShapedBackingPool.HANGING_SIGN` colliders.
 
 #### Composition & Shape Hooks
 - **`CompositeBlockBehavior`** (in `BlockBehavior.kt`): Bundles multiple `BlockBehavior`s into one reusable unit (including `defaultFluidFlowMode` delegation).
@@ -136,7 +137,7 @@ This document summarizes everything implemented across the new Nova 2.0 block, f
 Use this checklist when auditing the code or testing on a live server:
 
 ### A. Verified vs. Unverified Coverage
-- **Verified in unit tests (`168/168` passing)**: Pure placement/shape math (`Stairs`, `Slab`, `Wall`, `FenceGate`, `Door`, `Trapdoor`, `FaceAttached`, `Button`, `PressurePlate`, `Pillar`, `Ladder`, `Crop` growth speed, `Leaves` distance/decay/Fortune loot rolls, `FloatingPlant` surface rules, `VerticalCrop` age progression, `Stackable` drops, `Bouncy` bounce velocity, `ExperienceDrops` rolls, `Sittable` seat rotation, `Sofa` corner shapes, `MultiHighBlock` part validation), bootstrap-safety of all 38+ collider/behavior factories without NMS bootstrap, `ProjectileMeta` DSL & `clampPitch`, `ModelBuilder` UV-lock display entity baking.
+- **Verified in unit tests (`177/177` passing)**: Pure placement/shape math (`Stairs`, `Slab`, `Wall`, `FenceGate`, `Door`, `Trapdoor`, `FaceAttached`, `Button`, `PressurePlate`, `Pillar`, `Ladder`, `Sign`/`HangingSign` front-back side detection, text yaw, layouts, and `SignTileEntity` formatting, `Crop` growth speed, `Leaves` distance/decay/Fortune loot rolls, `FloatingPlant` surface rules, `VerticalCrop` age progression, `Stackable` drops, `Bouncy` bounce velocity, `ExperienceDrops` rolls, `Sittable` seat rotation, `Sofa` corner shapes, `MultiHighBlock` part validation), bootstrap-safety of all 40+ collider/behavior factories without NMS bootstrap, `ProjectileMeta` DSL & `clampPitch`, `ModelBuilder` UV-lock display entity baking, and `BlockModelTask` blockstate merging.
 - **Verified by Origami Mixin task (`:nova:_oriMixin`)**: All Mixin descriptors, targets, and MixinExtras expressions (including `IronBarsBlockMixin`, `WallBlockMixin`, and `ServerLevelMixin.includePlayerForOverriddenSound`) apply cleanly against Paper `26.3.build.273-stable`.
 - **Previously playtested on Purpur 26.3**: Palm wood set (`Planks`, `Log`, `Stairs`, `Slab`, `Fence`, `FenceGate`, `Door`, `Trapdoor`, `Button`, `PressurePlate`), `Deepslate Topaz Wall`, `Topaz Trident`, `Throwing Pebble`.
 - **NOT YET playtested in-game (new in latest rounds)**:
