@@ -1,6 +1,0 @@
-{
-  "parent": "farmersdelight:block/template_canvas_sign",
-  "textures": {
-    "sign": "farmersdelight:block/signs/canvas_blue"
-  }
-}
