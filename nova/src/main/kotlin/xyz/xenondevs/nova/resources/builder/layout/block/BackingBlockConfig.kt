@@ -7,11 +7,12 @@ import org.bukkit.block.BlockType
 import org.bukkit.block.data.AnaloguePowerable
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Directional
+import org.bukkit.block.data.MultipleFacing
 import org.bukkit.block.data.Orientable
 import org.bukkit.block.data.Powerable
+import org.bukkit.block.data.Waterlogged
 import org.bukkit.block.data.type.Fence as BukkitFence
 import org.bukkit.block.data.type.Gate as BukkitGate
-import org.bukkit.block.data.type.GlassPane as BukkitGlassPane
 import org.bukkit.block.data.type.Lantern as BukkitLantern
 import org.bukkit.block.data.type.Stairs as BukkitStairs
 import org.bukkit.block.data.type.Switch as BukkitSwitch
@@ -57,8 +58,12 @@ internal object BackingBlockConfig {
             AnaloguePowerable::class.java
         )
 
-    fun pane(): BukkitGlassPane =
-        resolveBlockData("pane", BlockTypeEntries.WAXED_WEATHERED_COPPER_BARS, BukkitGlassPane::class.java)
+    fun pane(): MultipleFacing =
+        resolveBlockData(
+            "pane",
+            BlockTypeEntries.WAXED_WEATHERED_COPPER_BARS,
+            MultipleFacing::class.java
+        ) { it is Waterlogged }
 
     fun lantern(): BukkitLantern =
         resolveBlockData("lantern", BlockTypeEntries.WAXED_WEATHERED_COPPER_LANTERN, BukkitLantern::class.java)
@@ -75,7 +80,8 @@ internal object BackingBlockConfig {
     private fun <T : BlockData> resolveBlockData(
         configKey: String,
         defaultBlock: RegistryEntry.Paper<BlockType>,
-        expectedType: Class<T>
+        expectedType: Class<T>,
+        extraCheck: (T) -> Boolean = { true }
     ): T {
         val raw = runCatching {
             MAIN_CONFIG.optionalEntry<String>("resource_pack", "generation", "backing_blocks", configKey).get()
@@ -100,14 +106,15 @@ internal object BackingBlockConfig {
                     return@runCatching null
                 }
                 val data = blockType.createBlockData()
-                if (!expectedType.isInstance(data)) {
+                val typed = if (expectedType.isInstance(data)) expectedType.cast(data) else null
+                if (typed == null || !extraCheck(typed)) {
                     warnOnce(
                         configKey,
                         "Backing block '$raw' for '$configKey' is not a ${expectedType.simpleName}; using default '${defaultBlock.key.asString()}'"
                     )
                     return@runCatching null
                 }
-                expectedType.cast(data)
+                typed
             }.onFailure { e ->
                 warnOnce(
                     configKey,

@@ -15,7 +15,8 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
-import org.bukkit.block.data.type.GlassPane as BukkitGlassPane
+import org.bukkit.block.data.MultipleFacing
+import org.bukkit.block.data.Waterlogged
 import org.bukkit.craftbukkit.block.CraftBlock
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
@@ -160,15 +161,15 @@ open class Pane(
          * directional connection flags and `waterlogged` onto an explicit vanilla pane/bars [baseBlock].
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
-            applyPaneProperties(baseBlock.get().createBlockData() as BukkitGlassPane)
+            applyPaneProperties(baseBlock.get().createBlockData() as MultipleFacing)
         }
 
-        private fun BlockSelectorScope.applyPaneProperties(data: BukkitGlassPane): BukkitGlassPane {
+        private fun BlockSelectorScope.applyPaneProperties(data: MultipleFacing): BlockData {
             data.setFace(BlockFace.NORTH, getPropertyValueOrNull(NORTH) ?: false)
             data.setFace(BlockFace.EAST, getPropertyValueOrNull(EAST) ?: false)
             data.setFace(BlockFace.SOUTH, getPropertyValueOrNull(SOUTH) ?: false)
             data.setFace(BlockFace.WEST, getPropertyValueOrNull(WEST) ?: false)
-            data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
+            (data as? Waterlogged)?.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
             return data
         }
 
