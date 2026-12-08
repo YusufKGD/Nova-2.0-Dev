@@ -136,6 +136,55 @@ enum class SignHostWood(
     val hangingBlock: RegistryEntry.Paper<BlockType>,
     val wallHangingBlock: RegistryEntry.Paper<BlockType>
 ) {
+    OAK(
+        "oak",
+        BlockTypeEntries.OAK_SIGN,
+        BlockTypeEntries.OAK_WALL_SIGN,
+        BlockTypeEntries.OAK_HANGING_SIGN,
+        BlockTypeEntries.OAK_WALL_HANGING_SIGN
+    ),
+    SPRUCE(
+        "spruce",
+        BlockTypeEntries.SPRUCE_SIGN,
+        BlockTypeEntries.SPRUCE_WALL_SIGN,
+        BlockTypeEntries.SPRUCE_HANGING_SIGN,
+        BlockTypeEntries.SPRUCE_WALL_HANGING_SIGN
+    ),
+    BIRCH(
+        "birch",
+        BlockTypeEntries.BIRCH_SIGN,
+        BlockTypeEntries.BIRCH_WALL_SIGN,
+        BlockTypeEntries.BIRCH_HANGING_SIGN,
+        BlockTypeEntries.BIRCH_WALL_HANGING_SIGN
+    ),
+    JUNGLE(
+        "jungle",
+        BlockTypeEntries.JUNGLE_SIGN,
+        BlockTypeEntries.JUNGLE_WALL_SIGN,
+        BlockTypeEntries.JUNGLE_HANGING_SIGN,
+        BlockTypeEntries.JUNGLE_WALL_HANGING_SIGN
+    ),
+    ACACIA(
+        "acacia",
+        BlockTypeEntries.ACACIA_SIGN,
+        BlockTypeEntries.ACACIA_WALL_SIGN,
+        BlockTypeEntries.ACACIA_HANGING_SIGN,
+        BlockTypeEntries.ACACIA_WALL_HANGING_SIGN
+    ),
+    DARK_OAK(
+        "dark_oak",
+        BlockTypeEntries.DARK_OAK_SIGN,
+        BlockTypeEntries.DARK_OAK_WALL_SIGN,
+        BlockTypeEntries.DARK_OAK_HANGING_SIGN,
+        BlockTypeEntries.DARK_OAK_WALL_HANGING_SIGN
+    ),
+    POPLAR(
+        "poplar",
+        BlockTypeEntries.POPLAR_SIGN,
+        BlockTypeEntries.POPLAR_WALL_SIGN,
+        BlockTypeEntries.POPLAR_HANGING_SIGN,
+        BlockTypeEntries.POPLAR_WALL_HANGING_SIGN
+    ),
     WARPED(
         "warped",
         BlockTypeEntries.WARPED_SIGN,
@@ -197,7 +246,9 @@ open class Sign(
     val waterloggable: Boolean = true,
     val rotation16: Boolean = false,
     val hostWood: SignHostWood = SignHostWood.WARPED,
-    val editorGuiTexture: Key? = null
+    val editorGuiTexture: Key? = null,
+    val editorWood: SignHostWood = hostWood,
+    val overwriteHostGuiTexture: Boolean = false
 ) : BlockBehavior {
     
     override val stateProperties: Set<BlockStateProperty<*>>
@@ -426,8 +477,10 @@ open class HangingSign(
     waterloggable: Boolean = true,
     rotation16: Boolean = false,
     hostWood: SignHostWood = SignHostWood.WARPED,
-    editorGuiTexture: Key? = null
-) : Sign(textLayout, openEditorOnPlace, waterloggable, rotation16, hostWood, editorGuiTexture) {
+    editorGuiTexture: Key? = null,
+    editorWood: SignHostWood = hostWood,
+    overwriteHostGuiTexture: Boolean = false
+) : Sign(textLayout, openEditorOnPlace, waterloggable, rotation16, hostWood, editorGuiTexture, editorWood, overwriteHostGuiTexture) {
     
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = buildSet {

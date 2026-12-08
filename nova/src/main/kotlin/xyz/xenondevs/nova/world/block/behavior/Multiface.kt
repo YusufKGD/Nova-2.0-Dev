@@ -6,7 +6,7 @@
  */
 package xyz.xenondevs.nova.world.block.behavior
 
-import net.minecraft.world.level.block.SupportType
+import net.minecraft.world.level.block.MultifaceBlock as NmsMultifaceBlock
 import org.bukkit.Bukkit
 import org.bukkit.Fluid
 import org.bukkit.GameEvent
@@ -100,23 +100,13 @@ open class Multiface(
 
     override fun canBeReplaced(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): Boolean {
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        val expectedItem = state.blockType.itemTypeOrNull ?: return false
-        if (heldItem.isEmpty || heldItem.itemType != expectedItem)
-            return false
+        val expectedItem = state.blockType.itemTypeOrNull
+        // Match vanilla MultifaceBlock.canBeReplaced:
+        // - Always replaceable when placing a different block item (so solid blocks replace lichen/barnacles cleanly)
+        // - When holding the same multiface item, replaceable whenever any supported face is still vacant & sturdy
+        if (expectedItem == null || heldItem.isEmpty || heldItem.itemType != expectedItem)
+            return true
 
-        val clickedBlock = ctx[BlockInteract.BLOCK]
-        val clickedFace = ctx[BlockInteract.CLICKED_BLOCK_FACE]
-        if (clickedBlock != block && clickedFace != null) {
-            // Player clicked an adjacent block face aiming into this multiface block: allow adding that face
-            val attachFace = clickedFace.oppositeFace
-            val prop = propertyForFace(attachFace) ?: return false
-            if (attachFace !in supportedFaces)
-                return false
-            return state[prop] != true && isFaceSturdyForAttachment(block, attachFace)
-        }
-
-        // Player clicked directly on this multiface block (matching vanilla MultifaceBlock.canBeReplaced):
-        // allow replacing in-place whenever any supported face is still vacant and has a sturdy neighbor.
         return supportedFaces.any { face ->
             val prop = propertyForFace(face)
             prop != null && state[prop] != true && isFaceSturdyForAttachment(block, face)
@@ -168,16 +158,29 @@ open class Multiface(
             }
         }
 
-        // Match vanilla MultifaceBlock.getStateForPlacement: check candidate faces in nearest-looking order
-        val lookDir = (ctx.resolve(BlockPlace.SOURCE_ENTITY) as? LivingEntity)?.eyeLocation?.direction
-        val orderedFaces = if (lookDir != null) {
-            supportedFaces.sortedByDescending { face ->
-                lookDir.x * face.modX + lookDir.y * face.modY + lookDir.z * face.modZ
+        val livingSource = ctx.resolve(BlockPlace.SOURCE_ENTITY) as? LivingEntity
+        val eye = livingSource?.eyeLocation
+        val lookDir = eye?.direction
+
+        // When clicking on an existing multiface block (whose illegal glow_lichen[all=false] client
+        // shape is a 1x1x1 cube), trace the player's eye ray to find the exact interior cube exit face
+        // behind the cursor so aiming at any neighboring wall/floor/ceiling attaches directly to it!
+        if (isMerging && eye != null && lookDir != null) {
+            val exitFace = resolveRayExitFace(
+                eye.x - block.x, eye.y - block.y, eye.z - block.z,
+                lookDir.x, lookDir.y, lookDir.z
+            )
+            if (exitFace != null && exitFace in supportedFaces) {
+                val prop = propertyForFace(exitFace)
+                if (prop != null && base[prop] != true && isFaceSturdyForAttachment(block, exitFace)) {
+                    base[prop] = true
+                    return base
+                }
             }
-        } else {
-            supportedFaces
         }
 
+        // Match vanilla MultifaceBlock.getStateForPlacement: fall back to nearest-looking directions
+        val orderedFaces = orderFacesByLookDirection(supportedFaces, lookDir)
         for (face in orderedFaces) {
             val prop = propertyForFace(face) ?: continue
             if (base[prop] != true && isFaceSturdyForAttachment(block, face)) {
@@ -228,7 +231,7 @@ open class Multiface(
         if (!bonemealSpread)
             return InteractionResult.Pass
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
+        if (heldItem.itemType != ItemType.BONE_MEAL)
             return InteractionResult.Pass
         if (!trySpread(block, state))
             return InteractionResult.Pass
@@ -290,8 +293,13 @@ open class Multiface(
 
     private fun isFaceSturdyForAttachment(block: Block, attachFace: BlockFace): Boolean {
         val host = block.getRelative(attachFace)
-        val nmsDir = CraftBlock.blockFaceToNotch(attachFace.oppositeFace) ?: return false
-        return host.blockData.nmsBlockState.isFaceSturdy(host.world.serverLevel, host.nmsPos, nmsDir, SupportType.FULL)
+        val nmsDirToNeighbour = CraftBlock.blockFaceToNotch(attachFace) ?: return false
+        return NmsMultifaceBlock.canAttachTo(
+            host.world.serverLevel,
+            nmsDirToNeighbour,
+            host.nmsPos,
+            host.blockData.nmsBlockState
+        )
     }
 
     companion object : Multiface() {
@@ -311,12 +319,78 @@ open class Multiface(
         }
 
         /**
-         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping all
-         * active faces and `waterlogged` onto `minecraft:resin_clump` (a non-luminous 6-face
-         * `MultifaceBlock` whose per-face 1px hitboxes let players click through an occupied block
-         * space to attach additional faces on adjacent walls, matching vanilla `glow_lichen`).
+         * Orders candidate attachment faces in vanilla `getNearestLookingDirections()` order (highest dot product first).
          */
-        fun collider(): BlockSelectorScope.() -> BlockData = collider(BlockTypeEntries.RESIN_CLUMP)
+        internal fun orderFacesByLookDirection(faces: List<BlockFace>, lookDir: Vector?): List<BlockFace> {
+            if (lookDir == null) return faces
+            return faces.sortedByDescending { face ->
+                lookDir.x * face.modX + lookDir.y * face.modY + lookDir.z * face.modZ
+            }
+        }
+
+        /**
+         * Computes which face of the unit block cube `[0, 1]^3` a ray starting at block-local
+         * `(ox, oy, oz)` with direction `(dx, dy, dz)` EXITS through.
+         *
+         * This allows aiming through a `glow_lichen[all=false]` 1x1x1 block outline directly at any
+         * adjacent wall, floor, or ceiling to place a new multiface attachment on that exact face.
+         */
+        internal fun resolveRayExitFace(
+            ox: Double, oy: Double, oz: Double,
+            dx: Double, dy: Double, dz: Double
+        ): BlockFace? {
+            var tMin = 0.0
+            var tMax = Double.POSITIVE_INFINITY
+            var exitFace: BlockFace? = null
+
+            fun slab(o: Double, d: Double, negFace: BlockFace, posFace: BlockFace): Boolean {
+                if (kotlin.math.abs(d) < 1e-9) {
+                    return o in 0.0..1.0
+                }
+                val t0 = (0.0 - o) / d
+                val t1 = (1.0 - o) / d
+                val near = minOf(t0, t1)
+                val far = maxOf(t0, t1)
+                val farFace = if (d > 0.0) posFace else negFace
+                if (near > tMin) tMin = near
+                if (far < tMax) {
+                    tMax = far
+                    exitFace = farFace
+                }
+                return tMin <= tMax + 1e-9
+            }
+
+            if (!slab(ox, dx, BlockFace.WEST, BlockFace.EAST)) return null
+            if (!slab(oy, dy, BlockFace.DOWN, BlockFace.UP)) return null
+            if (!slab(oz, dz, BlockFace.NORTH, BlockFace.SOUTH)) return null
+            if (tMax < 0.0) return null
+            return exitFace
+        }
+
+        /**
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` using ONLY the
+         * 2 illegal/unused states of `minecraft:glow_lichen` (all 6 faces `false`, `waterlogged=false/true`):
+         * - Zero normal vanilla `glow_lichen` states (all 126 reachable states) are ever touched or corrupted
+         * - Zero vanilla `resin_clump` states are touched
+         * - Emits 0 light (`GlowLichenBlock.emission`: `hasAnyFace ? 7 : 0`), has zero collision, and supports waterlogging
+         */
+        fun collider(): BlockSelectorScope.() -> BlockData = illegalGlowLichenCollider()
+
+        /**
+         * Selects ONLY the 2 impossible all-faces-false states of `minecraft:glow_lichen` (`waterlogged=false/true`).
+         */
+        fun illegalGlowLichenCollider(): BlockSelectorScope.() -> BlockData = {
+            val data = BlockTypeEntries.GLOW_LICHEN.get().createBlockData()
+            if (data is MultipleFacing) {
+                for (face in data.allowedFaces) {
+                    data.setFace(face, false)
+                }
+            }
+            if (data is Waterlogged) {
+                data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            }
+            data
+        }
 
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping all

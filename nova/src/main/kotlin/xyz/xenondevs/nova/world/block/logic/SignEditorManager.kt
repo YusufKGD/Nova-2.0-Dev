@@ -144,17 +144,20 @@ internal object SignEditorManager : PacketListener, Listener {
         }
         
         val nativeSign = tileEntity.usesNativeSignBacking()
-        val signState = if (nativeSign) {
-            PacketBlocks.getClientSideState(block.blockData.nmsBlockState)
+        val hostWood = tileEntity.signBehavior?.hostWood ?: SignHostWood.WARPED
+        val editorWood = tileEntity.signBehavior?.editorWood ?: hostWood
+        val needsTempState = !nativeSign || editorWood != hostWood
+        val signState = if (needsTempState) {
+            createTempVanillaSignState(tileEntity, editorWood)
         } else {
-            createTempVanillaSignState(tileEntity)
+            PacketBlocks.getClientSideState(block.blockData.nmsBlockState)
         }
         val bePacket = createBlockEntityPacket(tileEntity, signState) ?: return
         
         sessions[player.uniqueId] = ActiveSession(block.world.name, pos, slot)
         
         val connection = player.serverPlayer.connection
-        if (!nativeSign) {
+        if (needsTempState) {
             connection.send(ClientboundBlockUpdatePacket(pos, signState))
         }
         connection.send(bePacket)
@@ -242,7 +245,9 @@ internal object SignEditorManager : PacketListener, Listener {
             val updatedLines = List(4) { i ->
                 changeEvent.line(i)?.let(serializer::serialize) ?: ""
             }
-            if (!signTe.usesNativeSignBacking()) {
+            val hostWood = signTe.signBehavior?.hostWood ?: SignHostWood.WARPED
+            val editorWood = signTe.signBehavior?.editorWood ?: hostWood
+            if (!signTe.usesNativeSignBacking() || editorWood != hostWood) {
                 restoreClientBlock(player, worldName, pos)
             }
             signTe.setLines(side, updatedLines)
@@ -293,8 +298,10 @@ internal object SignEditorManager : PacketListener, Listener {
         return ClientboundBlockEntityDataPacket.create(be)
     }
     
-    private fun createTempVanillaSignState(tileEntity: SignTileEntity): BlockState {
-        val hostWood = tileEntity.signBehavior?.hostWood ?: SignHostWood.WARPED
+    private fun createTempVanillaSignState(
+        tileEntity: SignTileEntity,
+        wood: SignHostWood = tileEntity.signBehavior?.editorWood ?: tileEntity.signBehavior?.hostWood ?: SignHostWood.WARPED
+    ): BlockState {
         val attachFace = tileEntity.currentAttachFace()
         val facing = tileEntity.currentFacing()
         val cardinal = Sign.toCardinalFace(facing)
@@ -307,15 +314,15 @@ internal object SignEditorManager : PacketListener, Listener {
         val rot16 = Sign.faceToRotation16(facing)
         return if (tileEntity.isHangingSign) {
             if (attachFace == FaceAttachable.AttachedFace.WALL) {
-                hostWood.wallHangingBlock.get().nmsBlock.defaultBlockState().setValue(WallHangingSignBlock.FACING, nmsDir)
+                wood.wallHangingBlock.get().nmsBlock.defaultBlockState().setValue(WallHangingSignBlock.FACING, nmsDir)
             } else {
-                hostWood.hangingBlock.get().nmsBlock.defaultBlockState().setValue(CeilingHangingSignBlock.ROTATION, rot16)
+                wood.hangingBlock.get().nmsBlock.defaultBlockState().setValue(CeilingHangingSignBlock.ROTATION, rot16)
             }
         } else {
             if (attachFace == FaceAttachable.AttachedFace.WALL) {
-                hostWood.wallBlock.get().nmsBlock.defaultBlockState().setValue(WallSignBlock.FACING, nmsDir)
+                wood.wallBlock.get().nmsBlock.defaultBlockState().setValue(WallSignBlock.FACING, nmsDir)
             } else {
-                hostWood.standingBlock.get().nmsBlock.defaultBlockState().setValue(StandingSignBlock.ROTATION, rot16)
+                wood.standingBlock.get().nmsBlock.defaultBlockState().setValue(StandingSignBlock.ROTATION, rot16)
             }
         }
     }

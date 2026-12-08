@@ -4,6 +4,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.jsonObject
 import xyz.xenondevs.nova.LOGGER
+import xyz.xenondevs.nova.NOVA_JAR
 import xyz.xenondevs.nova.NOVA_VERSION
 import xyz.xenondevs.nova.addon.AddonBootstrapper
 import xyz.xenondevs.nova.addon.version
@@ -21,6 +22,8 @@ import xyz.xenondevs.nova.world.block.DefaultBlocks
 import xyz.xenondevs.nova.world.item.DefaultBlockOverlays
 import xyz.xenondevs.nova.world.item.DefaultGuiItems
 import xyz.xenondevs.nova.world.item.DefaultItems
+import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import java.util.*
 
@@ -116,13 +119,15 @@ internal object ResourceGeneration {
     private fun calculateResourcesHash(): String {
         val digest = MessageDigest.getInstance("MD5")
         
-        // Nova version
+        // Nova version & JAR digest (ensures dev-build changes in Nova always rebuild pack & lookups in sync)
         digest.update(NOVA_VERSION.toString().toByteArray())
+        updateDigestWithFile(digest, NOVA_JAR)
         
-        // Addon versions
-        for (addon in AddonBootstrapper.addons) {
+        // Addon versions & JAR digests
+        for (addon in AddonBootstrapper.addons.sortedBy { it.namespace() }) {
             digest.update(addon.namespace().toByteArray())
             digest.update(addon.version.toByteArray())
+            updateDigestWithFile(digest, addon.file)
         }
         
         // resource_pack config section
@@ -140,6 +145,19 @@ internal object ResourceGeneration {
         }
         
         return HexFormat.of().formatHex(digest.digest())
+    }
+    
+    private fun updateDigestWithFile(digest: MessageDigest, path: Path) {
+        if (!Files.isRegularFile(path))
+            return
+        val buffer = ByteArray(65536)
+        Files.newInputStream(path).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
     }
     
     private fun hasMissingBlockModels(): Boolean {

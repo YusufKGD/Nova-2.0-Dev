@@ -113,7 +113,7 @@ class BlockStateContent(private val builder: ResourcePackBuilder) : PackBuildDat
                         val path = ResourcePath(
                             ResourceType.BlockStateDefinition,
                             namespace,
-                            file.relativeTo(dir).invariantSeparatorsPathString
+                            file.relativeTo(dir).invariantSeparatorsPathString.substringBeforeLast('.')
                         )
                         path to loadDefinition(file)
                     }

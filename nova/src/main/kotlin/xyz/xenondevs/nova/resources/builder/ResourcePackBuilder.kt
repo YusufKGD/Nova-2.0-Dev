@@ -59,6 +59,7 @@ import xyz.xenondevs.nova.resources.builder.task.WailaOverlayTextureTask
 import xyz.xenondevs.nova.resources.builder.task.WailaTask
 import xyz.xenondevs.nova.resources.builder.task.basepack.BasePacks
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
+import xyz.xenondevs.nova.world.block.state.model.DisplayEntityModelProviderManager
 import xyz.xenondevs.nova.resources.upload.AutoUploadManager
 import xyz.xenondevs.nova.util.data.readJson
 import xyz.xenondevs.nova.util.data.writeImage
@@ -202,7 +203,10 @@ class ResourcePackBuilder internal constructor(
                     } else emptyList()
                 })
                 
-                registerPostBuildHook { ResourceLookups.storeAll() }
+                registerPostBuildHook {
+                    ResourceLookups.storeAll()
+                    DisplayEntityModelProviderManager.reloadAllLoadedChunks()
+                }
             }
         }
         

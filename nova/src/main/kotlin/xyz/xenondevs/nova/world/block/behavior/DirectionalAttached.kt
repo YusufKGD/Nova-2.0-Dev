@@ -18,6 +18,7 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
@@ -157,6 +158,45 @@ open class DirectionalAttached(
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             applyDirectionalProperties(baseBlock.get().createBlockData())
+        }
+
+        /**
+         * Creates a zero-worldgen, 6-direction waterloggable crystal bud/cluster collider that never
+         * touches vanilla amethyst buds or clusters:
+         * - Floor (`UP`): [floorBlock] (with optional [candleCount] for `Candle` blocks, `lit=false`)
+         * - Walls (`N/E/S/W`): `dead_brain_coral_wall_fan` (zero worldgen, wall-attached, waterloggable)
+         * - Ceiling (`DOWN`): `waxed_weathered_lightning_rod[facing=down, powered=true]` (zero worldgen,
+         *   impossible `powered=true` state so normal waxed lightning rods are never affected)
+         */
+        fun progressiveBudCollider(
+            floorBlock: RegistryEntry.Paper<BlockType>,
+            candleCount: Int? = null
+        ): BlockSelectorScope.() -> BlockData = {
+            val facing = getPropertyValueOrNull(FACING_CARTESIAN)
+                ?: getPropertyValueOrNull(FACING_HORIZONTAL)
+                ?: BlockFace.UP
+            val waterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            val data = when (facing) {
+                BlockFace.UP -> floorBlock.get().createBlockData().also { d ->
+                    if (candleCount != null && d is org.bukkit.block.data.type.Candle) {
+                        d.candles = candleCount.coerceIn(1, d.maximumCandles)
+                        d.isLit = false
+                    }
+                }
+
+                BlockFace.DOWN -> BlockTypeEntries.WAXED_WEATHERED_LIGHTNING_ROD.get().createBlockData().also { d ->
+                    if (d is org.bukkit.block.data.Directional) d.facing = BlockFace.DOWN
+                    if (d is org.bukkit.block.data.Powerable) d.isPowered = true
+                }
+
+                else -> BlockTypeEntries.DEAD_BRAIN_CORAL_WALL_FAN.get().createBlockData().also { d ->
+                    if (d is org.bukkit.block.data.Directional && facing in d.faces) d.facing = facing
+                }
+            }
+            if (data is org.bukkit.block.data.Waterlogged) {
+                data.isWaterlogged = waterlogged
+            }
+            data
         }
 
         private fun BlockSelectorScope.applyDirectionalProperties(data: BlockData): BlockData {

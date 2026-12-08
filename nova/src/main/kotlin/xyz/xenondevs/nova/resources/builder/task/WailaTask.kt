@@ -2,6 +2,7 @@
 
 package xyz.xenondevs.nova.resources.builder.task
 
+import net.kyori.adventure.key.Key
 import org.bukkit.block.data.BlockData
 import xyz.xenondevs.nova.config.MAIN_CONFIG
 import xyz.xenondevs.nova.config.entry
@@ -13,8 +14,6 @@ import xyz.xenondevs.nova.resources.ResourceType
 import xyz.xenondevs.nova.resources.builder.ResourcePackBuilder
 import xyz.xenondevs.nova.resources.builder.data.InternalResourcePackDTO
 import xyz.xenondevs.nova.resources.builder.data.ItemModel
-import xyz.xenondevs.nova.resources.builder.font.Font
-import xyz.xenondevs.nova.resources.builder.font.provider.bitmap.BitmapProvider
 import xyz.xenondevs.nova.resources.builder.task.basepack.BasePacks
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
 import xyz.xenondevs.nova.ui.waila.WailaIcon
@@ -100,13 +99,9 @@ class WailaTask(
     )
     override val runsBefore = setOf(MovedFontContent.Write::class, FontContent.Write::class, TextureIconContent.Write::class)
     
-    private val fontContent by builder.getBuildDataLazily<FontContent>()
-    private val movedFontContent by builder.getBuildDataLazily<MovedFontContent>()
     private val blockStateContent by builder.getBuildDataLazily<BlockStateContent>()
     private val itemModelContent by builder.getBuildDataLazily<ItemModelContent>()
     
-    private val font = Font(ResourcePath(ResourceType.Font, "nova", "waila_textures"))
-    private var codePoint = 0
     private var textureId = 0
     
     override suspend fun run() {
@@ -114,9 +109,6 @@ class WailaTask(
             return
         
         requestToolIcons()
-        
-        fontContent += font
-        movedFontContent.requestMovedFonts(font.id, 1..18)
         
         val blockIcons = resolveBlockIcons()
         val customItemServiceIcons = CustomItemServiceManager.getWailaIcons()
@@ -231,9 +223,7 @@ class WailaTask(
         return chars
     }
     
-    private fun addEntry(img: ResourcePath<ResourceType.FontTexture>): FontChar {
-        font.add(BitmapProvider.single(builder, img, ++codePoint, SIZE, ASCENT))
-        return FontChar(font.id, codePoint)
-    }
+    private fun addEntry(img: ResourcePath<ResourceType.FontTexture>): FontChar =
+        super.addEntry(Key.key(img.namespace, img.path), img, SIZE, ASCENT)
     
 }

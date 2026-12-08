@@ -14,6 +14,7 @@ import net.minecraft.util.RandomSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.InsideBlockEffectApplier
 import net.minecraft.world.entity.item.FallingBlockEntity
+import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.LevelReader
@@ -479,6 +480,26 @@ internal open class NovaBlock(
         runSafely("check can be replaced", fallback = false) {
             behaviors.any { it.canBeReplaced(block, state, ctx) }
         }
+
+    override fun canBeReplaced(nmsBlockState: NmsBlockState, useContext: BlockPlaceContext): Boolean {
+        val level = useContext.level
+        if (level !is ServerLevel || behaviors.isEmpty())
+            return super.canBeReplaced(nmsBlockState, useContext)
+
+        val block = useContext.clickedPos.toBlock(level.world)
+        val blockState = NovaBlockStateImpl(nmsBlockState)
+        val clickLoc = useContext.clickLocation
+        val ctx = Context.intention(BlockInteract)
+            .param(BlockInteract.BLOCK, block)
+            .param(BlockInteract.BLOCK_STATE, blockState)
+            .param(BlockInteract.SOURCE_ENTITY, useContext.player?.bukkitEntity)
+            .param(BlockInteract.HELD_ITEM_STACK, useContext.itemInHand.asBukkitCopy())
+            .param(BlockInteract.HELD_HAND, useContext.hand.bukkitEquipmentSlot)
+            .param(BlockInteract.CLICKED_BLOCK_FACE, useContext.clickedFace.blockFace)
+            .param(BlockInteract.CLICKED_LOCATION, Location(level.world, clickLoc.x, clickLoc.y, clickLoc.z))
+            .build()
+        return canBeReplaced(block, blockState, ctx) || super.canBeReplaced(nmsBlockState, useContext)
+    }
 
     fun canPlaceLiquid(level: BlockGetter, pos: NmsBlockPos, state: NmsBlockState): Boolean {
         if (level !is ServerLevel || behaviors.isEmpty())

@@ -152,27 +152,32 @@ enum class ShapedBackingPool(
     ),
 
     /**
-     * Progressive 6-way crystal buds & clusters matching vanilla amethyst geometry:
-     * small (`8x3x8`), medium (`10x4x10`), large (`10x5x10`), and full cluster (`10x7x10`).
+     * Progressive 6-way waterloggable crystal buds & clusters using zero-worldgen colliders
+     * (never stealing vanilla amethyst buds or clusters):
+     * - [SMALL_BUD]: `pink_candle[candles=2, lit=false]` (`6x6x3` floor)
+     * - [MEDIUM_BUD]: `pink_candle[candles=4, lit=false]` (`6x6x5` floor)
+     * - [LARGE_BUD]: `heavy_core` (`8x8x8` floor)
+     * - [CLUSTER]: `dead_tube_coral` (`12x15x12` floor)
+     * Walls use `dead_brain_coral_wall_fan` and ceilings use `waxed_weathered_lightning_rod[down, powered=true]`.
      */
     SMALL_BUD(
         slots = emptyList(),
-        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.SMALL_AMETHYST_BUD)
+        fallbackStateSelector = DirectionalAttached.progressiveBudCollider(BlockTypeEntries.PINK_CANDLE, candleCount = 2)
     ),
 
     MEDIUM_BUD(
         slots = emptyList(),
-        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.MEDIUM_AMETHYST_BUD)
+        fallbackStateSelector = DirectionalAttached.progressiveBudCollider(BlockTypeEntries.PINK_CANDLE, candleCount = 4)
     ),
 
     LARGE_BUD(
         slots = emptyList(),
-        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.LARGE_AMETHYST_BUD)
+        fallbackStateSelector = DirectionalAttached.progressiveBudCollider(BlockTypeEntries.HEAVY_CORE)
     ),
 
     CLUSTER(
         slots = emptyList(),
-        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.AMETHYST_CLUSTER)
+        fallbackStateSelector = DirectionalAttached.progressiveBudCollider(BlockTypeEntries.DEAD_TUBE_CORAL)
     ),
 
     /**

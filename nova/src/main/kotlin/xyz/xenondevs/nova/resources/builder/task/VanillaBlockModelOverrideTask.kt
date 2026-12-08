@@ -163,7 +163,9 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             val displayBuilder = if (variants.size > 1 || variants.first().uvLock)
                 ModelBuilder(modelBuilder.build(modelContent))
             else modelBuilder
-            displayBuilder.buildDisplayEntity(modelContent)
+            displayBuilder.buildDisplayEntity(modelContent).filterNot { [model, _] ->
+                model.parent == null && model.elements.isNullOrEmpty()
+            }
         } else []
         val models = builtEntries.map { [rawModel, transform] ->
             val model = BlockModelTask.normalizeModelForItemDisplay(rawModel)

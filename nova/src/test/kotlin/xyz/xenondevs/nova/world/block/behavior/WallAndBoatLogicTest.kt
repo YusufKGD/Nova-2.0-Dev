@@ -2,7 +2,9 @@ package xyz.xenondevs.nova.world.block.behavior
 
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
+import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Wall.Height
+import org.bukkit.util.Vector
 import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3f
@@ -10,9 +12,11 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.world.entity.boat.BoatGeometry
 import xyz.xenondevs.nova.world.entity.boat.BoatModelKind
 import xyz.xenondevs.nova.world.entity.boat.BoatPose
+import xyz.xenondevs.nova.world.item.behavior.FishingRod
 import xyz.xenondevs.tessera.NioPack
 import xyz.xenondevs.tessera.RenderRequest
 import xyz.xenondevs.tessera.RenderResult
@@ -287,6 +291,90 @@ class WallAndBoatLogicTest {
             assertEquals(0.5, BoatModelKind.RAFT.rideHeight(0.5625), 1e-4)
             assertEquals(0.1875, BoatModelKind.BOAT.rideHeight(0.5625), 1e-4)
         }
+    }
+    
+    @Test
+    fun `BerryBush progressive backing categories use tripwire short, tripwire tall, and sugar cane`() {
+        assertEquals(
+            BackingStateCategory.TRIPWIRE_ATTACHED,
+            BerryBush.resolveBackingCategories(age = 0, maxAge = 3).first()
+        )
+        assertEquals(
+            BackingStateCategory.TRIPWIRE_UNATTACHED,
+            BerryBush.resolveBackingCategories(age = 1, maxAge = 3).first()
+        )
+        assertEquals(
+            BackingStateCategory.TRIPWIRE_UNATTACHED,
+            BerryBush.resolveBackingCategories(age = 2, maxAge = 3).first()
+        )
+        assertEquals(
+            BackingStateCategory.SUGAR_CANE,
+            BerryBush.resolveBackingCategories(age = 3, maxAge = 3).first()
+        )
+        
+        val defaultSlow = BerryBush.computePlayerSpeedModifierAmount(0.8)
+        assertTrue(defaultSlow in -0.7..-0.4, "Expected vanilla-like slowdown modifier around -0.55, got $defaultSlow")
+        assertEquals(0.0, BerryBush.computePlayerSpeedModifierAmount(1.0), 1e-9)
+    }
+    
+    @Test
+    fun `Multiface ray-exit face targets the exact interior wall, floor, or ceiling behind a 1x1x1 block`() {
+        // Player standing south of block (z=2.5) aiming straight north through block -> exits NORTH face
+        assertEquals(BlockFace.NORTH, Multiface.resolveRayExitFace(0.5, 0.5, 2.5, 0.0, 0.0, -1.0))
+        // Aiming slightly east through block toward EAST wall -> exits EAST face
+        assertEquals(BlockFace.EAST, Multiface.resolveRayExitFace(0.2, 0.5, 1.5, 0.8, 0.0, -0.6))
+        // Aiming downward toward FLOOR -> exits DOWN face
+        assertEquals(BlockFace.DOWN, Multiface.resolveRayExitFace(0.5, 1.5, 1.2, 0.0, -0.9, -0.4))
+        // Aiming upward toward CEILING from inside block -> exits UP face
+        assertEquals(BlockFace.UP, Multiface.resolveRayExitFace(0.5, 0.2, 0.5, 0.0, 1.0, 0.0))
+        // Aiming west from east side -> exits WEST face
+        assertEquals(BlockFace.WEST, Multiface.resolveRayExitFace(2.0, 0.5, 0.5, -1.0, 0.0, 0.0))
+        // Aiming south from north side -> exits SOUTH face
+        assertEquals(BlockFace.SOUTH, Multiface.resolveRayExitFace(0.5, 0.5, -1.5, 0.0, 0.0, 1.0))
+        // Ray completely missing the unit cube returns null
+        assertEquals(null, Multiface.resolveRayExitFace(5.0, 5.0, 5.0, 0.0, 0.0, 1.0))
+        
+        val ordered = Multiface.orderFacesByLookDirection(
+            listOf(BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN),
+            Vector(0.2, -0.1, -0.97)
+        )
+        assertEquals(BlockFace.NORTH, ordered.first())
+    }
+    
+    @Test
+    fun `FishingRod selectLookedAtHookIndex picks only the bobber closest to player crosshair`() {
+        // Three spread bobbers in front of player (at origin looking along -Z): left (-4, 0, -10), center (0, 0, -10), right (+4, 0, -10)
+        val hooks = listOf(
+            Triple(-4.0, 0.0, -10.0),
+            Triple(0.0, 0.0, -10.0),
+            Triple(4.0, 0.0, -10.0)
+        )
+        // Looking straight ahead -> selects center hook (1)
+        assertEquals(1, FishingRod.selectLookedAtHookIndex(0.0, 1.6, 0.0, 0.0, -0.15, -1.0, hooks))
+        // Looking toward left hook -> selects left hook (0)
+        assertEquals(0, FishingRod.selectLookedAtHookIndex(0.0, 1.6, 0.0, -0.38, -0.15, -0.92, hooks))
+        // Looking toward right hook -> selects right hook (2)
+        assertEquals(2, FishingRod.selectLookedAtHookIndex(0.0, 1.6, 0.0, 0.38, -0.15, -0.92, hooks))
+    }
+    
+    @Test
+    fun `Sign and HangingSign preserve vanilla GUI textures by default and support independent editorWood`() {
+        val defaultSign = Sign()
+        assertFalse(defaultSign.overwriteHostGuiTexture)
+        assertEquals(SignHostWood.WARPED, defaultSign.hostWood)
+        assertEquals(SignHostWood.WARPED, defaultSign.editorWood)
+        
+        val mapleSign = Sign(rotation16 = true, hostWood = SignHostWood.WARPED, editorWood = SignHostWood.ACACIA)
+        assertFalse(mapleSign.overwriteHostGuiTexture)
+        assertEquals(SignHostWood.WARPED, mapleSign.hostWood)
+        assertEquals(SignHostWood.ACACIA, mapleSign.editorWood)
+        
+        val mapleHanging = HangingSign(rotation16 = true, hostWood = SignHostWood.WARPED, editorWood = SignHostWood.ACACIA)
+        assertFalse(mapleHanging.overwriteHostGuiTexture)
+        assertEquals(SignHostWood.ACACIA, mapleHanging.editorWood)
+        
+        // All 13 MC 26.3 wood types available in SignHostWood
+        assertEquals(13, SignHostWood.entries.size)
     }
     
 }

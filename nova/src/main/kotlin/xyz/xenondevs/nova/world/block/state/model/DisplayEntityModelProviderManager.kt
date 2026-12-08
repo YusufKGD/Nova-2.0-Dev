@@ -40,6 +40,7 @@ import xyz.xenondevs.nova.util.levelChunk
 import xyz.xenondevs.nova.util.nmsEntity
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.registerEvents
+import xyz.xenondevs.nova.util.runTask
 import xyz.xenondevs.nova.util.runTaskTimer
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.world.ChunkPos
@@ -421,6 +422,20 @@ internal class DisplayEntityModelProviderManager private constructor(private val
 
         fun getVanillaProvider(state: BlockState): DisplayEntityBlockModelProvider? =
             if (ready) vanillaProviders.get()[state] else null
+
+        fun reloadAllLoadedChunks() {
+            if (!ready)
+                return
+            runTask {
+                if (!ready)
+                    return@runTask
+                for (world in Bukkit.getWorlds()) {
+                    for (chunk in world.loadedChunks) {
+                        loadChunk(chunk)
+                    }
+                }
+            }
+        }
 
         fun getCullingStats(world: World): DisplayBlockCullingStats =
             managers[world]?.getCullingStats() ?: DisplayBlockCullingStats(buriedCullingEnabled, 0, 0, 0)

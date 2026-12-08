@@ -5,15 +5,15 @@
  */
 package xyz.xenondevs.nova.world.block.behavior
 
+import org.bukkit.Color
 import org.bukkit.Location
-import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Waterlogged
-import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
+import org.bukkit.entity.TextDisplay
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -140,7 +140,7 @@ internal object SeatManager : Listener {
     private data class BlockKey(val worldUid: UUID, val x: Int, val y: Int, val z: Int)
     private data class SeatKey(val block: BlockKey, val index: Int)
     
-    private val activeSeats = ConcurrentHashMap<SeatKey, ArmorStand>()
+    private val activeSeats = ConcurrentHashMap<SeatKey, Entity>()
     private val seatByEntityId = ConcurrentHashMap<UUID, SeatKey>()
     
     @InternalInit(stage = InternalInitStage.POST_WORLD)
@@ -196,9 +196,10 @@ internal object SeatManager : Listener {
         }
         
         val [rel, yaw] = Sittable.resolveWorldOffset(offset, facing)
-        // Marker ArmorStand (0x0) has passenger attachment Y = 0.0 and Player has vehicle attachment
-        // Y = 0.6 (matching the player's sitting-pose pelvis offset), so spawning the marker directly
-        // at block.y + rel.y seats the player flush on top of the cushion at height rel.y.
+        // TextDisplay extends Entity (NOT LivingEntity), so Minecraft's Entity.showVehicleHealth()
+        // returns false (zero horse/vehicle health hearts on the HUD). It is also non-pickable
+        // (never intercepts block clicks), has noPhysics=true, and is sized 0x0 with passenger
+        // attachment Y = 0.0, seating the player flush on top of the cushion at block.y + rel.y.
         val spawnLoc = Location(
             block.world,
             block.x + 0.5 + rel.x,
@@ -208,23 +209,22 @@ internal object SeatManager : Listener {
             0f
         )
         
-        val stand = block.world.spawn(spawnLoc, ArmorStand::class.java) { s ->
-            s.isVisible = false
-            s.isMarker = true
-            s.isInvulnerable = true
-            s.isSilent = true
-            s.setGravity(false)
-            s.isPersistent = false
-            s.isSmall = true
+        val seat = block.world.spawn(spawnLoc, TextDisplay::class.java) { d ->
+            d.text(null)
+            d.backgroundColor = Color.fromARGB(0, 0, 0, 0)
+            d.isInvulnerable = true
+            d.isSilent = true
+            d.isPersistent = false
+            d.viewRange = 0f
         }
         
-        activeSeats[seatKey] = stand
-        seatByEntityId[stand.uniqueId] = seatKey
+        activeSeats[seatKey] = seat
+        seatByEntityId[seat.uniqueId] = seatKey
         
-        if (!stand.addPassenger(player)) {
+        if (!seat.addPassenger(player)) {
             activeSeats.remove(seatKey)
-            seatByEntityId.remove(stand.uniqueId)
-            stand.remove()
+            seatByEntityId.remove(seat.uniqueId)
+            seat.remove()
             return false
         }
         return true

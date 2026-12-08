@@ -44,6 +44,7 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 import xyz.xenondevs.nova.world.block.state.property.IntProperty
 import xyz.xenondevs.nova.world.item.ItemAction
 import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.itemType
 import xyz.xenondevs.nova.world.item.novaItem
 import kotlin.random.Random
 
@@ -137,7 +138,7 @@ open class TallCrop(
     
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        val isBonemeal = heldItem.type.asItemType() == ItemType.BONE_MEAL ||
+        val isBonemeal = heldItem.itemType == ItemType.BONE_MEAL ||
             heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == false
         if (!isBonemeal)
             return InteractionResult.Pass
@@ -241,12 +242,56 @@ open class TallCrop(
         return state
     }
     
-    private fun resolveBottomBlock(block: Block, state: NovaBlockState): Block? {
+    /**
+     * Resolves the bottom block of this 2-block-tall crop from either its `BOTTOM` or `TOP` half.
+     */
+    fun resolveBottomBlock(block: Block, state: NovaBlockState): Block? {
         if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM)
             return block
         val below = block.getRelative(BlockFace.DOWN)
         val belowState = below.blockData as? NovaBlockState ?: return null
         return if (belowState.blockType == state.blockType && belowState[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM) below else null
+    }
+    
+    /**
+     * Sets the crop's growth age from either its `BOTTOM` or `TOP` half, synchronizing both halves
+     * and cleanly spawning or removing the paired `TOP` block across the [splitAtAge] threshold.
+     */
+    fun setAge(block: Block, state: NovaBlockState, targetAge: Int): Boolean {
+        val bottomBlock = resolveBottomBlock(block, state) ?: return false
+        val bottomState = bottomBlock.blockData as? NovaBlockState ?: return false
+        val clamped = targetAge.coerceIn(0, maxAge)
+        if (clamped >= splitAtAge) {
+            if (bottomBlock.y >= bottomBlock.world.maxHeight - 1) return false
+            val above = bottomBlock.getRelative(BlockFace.UP)
+            val aboveNova = above.blockData as? NovaBlockState
+            val alreadyHasTop = aboveNova != null && aboveNova.blockType == bottomState.blockType && aboveNova[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP
+            if (!alreadyHasTop && !above.isEmpty && !above.blockData.isReplaceable)
+                return false
+        }
+        applyAgeDirect(bottomBlock, bottomState, clamped)
+        return true
+    }
+    
+    /**
+     * Reverses growth by 1 stage (or clears both halves cleanly at age `0`) from either the `BOTTOM`
+     * or `TOP` half, keeping both halves synchronized (e.g. for Withered Bone Meal).
+     */
+    fun wither(block: Block, state: NovaBlockState): Boolean {
+        val bottomBlock = resolveBottomBlock(block, state) ?: return false
+        val bottomState = bottomBlock.blockData as? NovaBlockState ?: return false
+        val currentAge = bottomState[ageProperty] ?: 0
+        if (currentAge > 0) {
+            applyAgeDirect(bottomBlock, bottomState, currentAge - 1)
+        } else {
+            val above = bottomBlock.getRelative(BlockFace.UP)
+            val aboveNova = above.blockData as? NovaBlockState
+            if (aboveNova != null && aboveNova.blockType == bottomState.blockType && aboveNova[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
+                bottomBlock.world.serverLevel.setBlock(above.nmsPos, Blocks.AIR.defaultBlockState(), 35)
+            }
+            bottomBlock.setBlockData(BlockType.AIR.createBlockData(), true)
+        }
+        return true
     }
     
     private fun setAgeSynced(bottomBlock: Block, bottomState: NovaBlockState, targetAge: Int): Boolean {

@@ -16,12 +16,15 @@ import org.bukkit.craftbukkit.entity.CraftFishHook
 import org.bukkit.entity.Entity
 import org.bukkit.entity.FishHook
 import org.bukkit.entity.Player
+import org.bukkit.event.Event
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.Action
 import org.bukkit.event.entity.PlayerDeathEvent
 import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerFishEvent
+import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -38,6 +41,7 @@ import xyz.xenondevs.nova.initialize.InternalInit
 import xyz.xenondevs.nova.initialize.InternalInitStage.PRE_WORLD
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.tags.ItemTypeTags
+import xyz.xenondevs.nova.util.nmsEquipmentSlot
 import xyz.xenondevs.nova.util.nmsInteractionHand
 import xyz.xenondevs.nova.util.registerEvents
 import xyz.xenondevs.nova.util.runTask
@@ -45,11 +49,14 @@ import xyz.xenondevs.nova.util.runTaskLater
 import xyz.xenondevs.nova.util.serverPlayer
 import xyz.xenondevs.nova.util.unwrap
 import xyz.xenondevs.nova.world.InteractionResult
+import xyz.xenondevs.nova.world.block.blockType
 import xyz.xenondevs.nova.world.item.ItemAction
 import xyz.xenondevs.nova.world.item.NovaItem
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.sqrt
+import kotlin.random.Random
 import net.minecraft.world.item.ItemStack as NmsItemStack
 
 /**
@@ -149,13 +156,38 @@ class FishingRod(
 
         val existingHook = serverPlayer.fishing
         if (existingHook != null) {
-            val bukkitHook = existingHook.bukkitEntity as FishHook
-            val baseDamage = existingHook.retrieve(nmsStack, nmsHand)
-            if (!existingHook.isRemoved && serverPlayer.fishing === existingHook)
-                return InteractionResult.Pass
+            val aliveExtras = FishingRodListener.getAliveExtraHooks(player.uniqueId)
+            val totalDamage: Int
+            val reeledBukkitHook: FishHook
 
-            val extraDamage = FishingRodListener.retrieveExtraHooks(player, hand, nmsStack)
-            val finalDamage = logic.onReel(player, itemStack.clone(), hand, bukkitHook, baseDamage + extraDamage)
+            if (aliveExtras.isEmpty() || player.isSneaking) {
+                // Single hook or Shift+Right-Click: reel ALL active hooks together
+                reeledBukkitHook = existingHook.bukkitEntity as FishHook
+                val baseDamage = FishingRodListener.retrievePrimaryHookOnly(player, existingHook, hand, nmsStack)
+                if (!existingHook.isRemoved && serverPlayer.fishing === existingHook)
+                    return InteractionResult.Pass
+                val extraDamage = FishingRodListener.retrieveExtraHooks(player, hand, nmsStack)
+                totalDamage = baseDamage + extraDamage
+            } else {
+                // Multi-hook normal Right-Click: reel ONLY the single hook the player is looking at
+                val candidates = ArrayList<FishingHook>(1 + aliveExtras.size).apply {
+                    add(existingHook)
+                    addAll(aliveExtras)
+                }
+                val chosen = FishingRodListener.selectLookedAtHook(player, candidates)
+                reeledBukkitHook = chosen.bukkitEntity as FishHook
+                totalDamage = if (chosen === existingHook) {
+                    val dmg = FishingRodListener.retrievePrimaryHookOnly(player, existingHook, hand, nmsStack)
+                    if (!existingHook.isRemoved && serverPlayer.fishing === existingHook)
+                        return InteractionResult.Pass
+                    FishingRodListener.promoteNextExtraHook(player)
+                    dmg
+                } else {
+                    FishingRodListener.retrieveSingleExtraHook(player, chosen, hand, nmsStack)
+                }
+            }
+
+            val finalDamage = logic.onReel(player, itemStack.clone(), hand, reeledBukkitHook, totalDamage)
 
             retrieveSoundKey?.toNmsSoundHolder()?.value()?.let { sound ->
                 val excludePlayer = if (retrieveSoundKey == SoundEventKeys.ENTITY_FISHING_BOBBER_RETRIEVE.key()) serverPlayer else null
@@ -246,10 +278,52 @@ class FishingRod(
         }
 
         /**
-         * Reels in the player's biting bobber (either [hook] if provided, or the player's primary bobber)
+         * Pure geometric helper selecting the index of the candidate hook closest to the player's
+         * look ray (highest cosine similarity from eye position to hook position).
+         */
+        internal fun selectLookedAtHookIndex(
+            eyeX: Double,
+            eyeY: Double,
+            eyeZ: Double,
+            lookX: Double,
+            lookY: Double,
+            lookZ: Double,
+            hookPositions: List<Triple<Double, Double, Double>>
+        ): Int {
+            if (hookPositions.size <= 1) return 0
+            val lookLen = sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ)
+            if (lookLen < 1e-9) return 0
+            val nlx = lookX / lookLen
+            val nly = lookY / lookLen
+            val nlz = lookZ / lookLen
+
+            var bestIdx = 0
+            var bestDot = Double.NEGATIVE_INFINITY
+            for (i in hookPositions.indices) {
+                val [hx, hy, hz] = hookPositions[i]
+                val dx = hx - eyeX
+                val dy = hy - eyeY
+                val dz = hz - eyeZ
+                val dist = sqrt(dx * dx + dy * dy + dz * dz)
+                val dot = if (dist < 1e-6) {
+                    1.0
+                } else {
+                    (dx * nlx + dy * nly + dz * nlz) / dist
+                }
+                if (dot > bestDot) {
+                    bestDot = dot
+                    bestIdx = i
+                }
+            }
+            return bestIdx
+        }
+
+        /**
+         * Reels in ONLY the single biting bobber ([hook], or the player's primary bobber if null)
          * after [reelDelayTicks] (default `2L` ticks so Paper's `FishingHook.catchingFish()` finishes
-         * setting `nibble > 0` after firing `PlayerFishEvent.State.BITE` and actually awards the fish/loot!)
-         * and optionally recasts after [recastDelayTicks].
+         * setting `nibble > 0` after firing `PlayerFishEvent.State.BITE` and awards the fish/loot)
+         * without disturbing any other active bobbers from multi-bobber enchantments, then recasts
+         * a single replacement bobber after [recastDelayTicks].
          */
         fun autoReel(
             player: Player,
@@ -279,13 +353,17 @@ class FishingRod(
                 val isExtra = isExtraHook(targetNmsHook)
                 val bukkitHook = targetNmsHook.bukkitEntity as FishHook
 
+                // Always pull ONLY this single biting hook one-by-one!
+                // If it was the primary hook and extra hooks are still active, promote one extra hook
+                // to primary so all other bobbers remain undisturbed waiting for their own fish bites.
                 val baseDamage = if (isExtra) {
                     FishingRodListener.retrieveSingleExtraHook(player, targetNmsHook, hand, nmsStack)
                 } else {
-                    val dmg = targetNmsHook.retrieve(nmsStack, hand.nmsInteractionHand)
+                    val dmg = FishingRodListener.retrievePrimaryHookOnly(player, targetNmsHook, hand, nmsStack)
                     if (!targetNmsHook.isRemoved && serverPlayer.fishing === targetNmsHook)
                         return@runTaskLater
-                    dmg + FishingRodListener.retrieveExtraHooks(player, hand, nmsStack)
+                    FishingRodListener.promoteNextExtraHook(player)
+                    dmg
                 }
 
                 val finalDamage = behavior.logic.onReel(player, stack.clone(), hand, bukkitHook, baseDamage)
@@ -309,10 +387,17 @@ class FishingRod(
                         val currentBehavior = currentNova.getBehaviorOrNull(FishingRod::class.java) ?: return@runTaskLater
                         if (currentBehavior !== behavior) return@runTaskLater
 
-                        if (isExtra && serverPlayer.fishing != null) {
-                            // Primary hook is still active; cast one replacement extra bobber
-                            FishingRodListener.spawnSingleExtraHook(player, hand, currentStack, 0f)
-                        } else if (serverPlayer.fishing == null) {
+                        val maxTotalHooks = 1 + computeExtraHookCount(player, currentStack)
+                        val activeTotalHooks = FishingRodListener.countActiveHooks(player)
+                        if (activeTotalHooks >= maxTotalHooks)
+                            return@runTaskLater
+
+                        if (serverPlayer.fishing != null) {
+                            // Another hook is still active in water; cast exactly 1 replacement bobber
+                            val spreadDeg = (Random.nextFloat() * 24f) - 12f
+                            FishingRodListener.spawnSingleExtraHook(player, hand, currentStack, spreadDeg)
+                        } else {
+                            // No hooks remain in water; cast a fresh primary (and any extras via listener)
                             val ctx = Context.intention(ItemUse)
                                 .param(ItemUse.SOURCE_ENTITY, player)
                                 .param(ItemUse.HELD_HAND, hand)
@@ -355,6 +440,77 @@ internal object FishingRodListener : Listener {
         registerEvents()
     }
 
+    @EventHandler(priority = EventPriority.HIGH)
+    private fun handleVanillaRodRightClick(event: PlayerInteractEvent) {
+        if (event.action != Action.RIGHT_CLICK_AIR && event.action != Action.RIGHT_CLICK_BLOCK)
+            return
+        if (event.useItemInHand() == Event.Result.DENY)
+            return
+        val hand = event.hand ?: return
+        val item = event.item ?: return
+        if (item.isEmpty) return
+        val nmsStack = item.unwrap()
+        // Only intercept vanilla minecraft:fishing_rod here; Nova FishingRod items handle this in FishingRod.use
+        if (!nmsStack.`is`(Items.FISHING_ROD))
+            return
+
+        val player = event.player
+        if (event.action == Action.RIGHT_CLICK_BLOCK && !player.isSneaking) {
+            val clicked = event.clickedBlock
+            @Suppress("DEPRECATION")
+            if (clicked != null && clicked.blockType.isInteractable)
+                return
+        }
+
+        val serverPlayer = player.serverPlayer
+        val primary = serverPlayer.fishing ?: return
+        val aliveExtras = getAliveExtraHooks(player.uniqueId)
+        if (aliveExtras.isEmpty())
+            return
+
+        event.isCancelled = true
+        val serverLevel = serverPlayer.level()
+        val totalDamage = if (player.isSneaking) {
+            // Shift + Right-Click: reel ALL active hooks together
+            val baseDmg = retrievePrimaryHookOnly(player, primary, hand, nmsStack)
+            if (!primary.isRemoved && serverPlayer.fishing === primary)
+                return
+            baseDmg + retrieveExtraHooks(player, hand, nmsStack)
+        } else {
+            // Normal Right-Click: reel ONLY the single hook the player is looking at
+            val candidates = ArrayList<FishingHook>(1 + aliveExtras.size).apply {
+                add(primary)
+                addAll(aliveExtras)
+            }
+            val chosen = selectLookedAtHook(player, candidates)
+            if (chosen === primary) {
+                val dmg = retrievePrimaryHookOnly(player, primary, hand, nmsStack)
+                if (!primary.isRemoved && serverPlayer.fishing === primary)
+                    return
+                promoteNextExtraHook(player)
+                dmg
+            } else {
+                retrieveSingleExtraHook(player, chosen, hand, nmsStack)
+            }
+        }
+
+        if (totalDamage > 0) {
+            nmsStack.hurtAndBreak(totalDamage, serverPlayer, hand.nmsEquipmentSlot)
+        }
+        serverLevel.playSound(
+            null,
+            serverPlayer.x,
+            serverPlayer.y,
+            serverPlayer.z,
+            net.minecraft.sounds.SoundEvents.FISHING_BOBBER_RETRIEVE,
+            SoundSource.NEUTRAL,
+            1.0f,
+            0.4f / (serverLevel.random.nextFloat() * 0.4f + 0.8f)
+        )
+        nmsStack.causeUseVibration(serverPlayer, GameEvent.ITEM_INTERACT_FINISH)
+        if (hand == EquipmentSlot.HAND) player.swingMainHand() else player.swingOffHand()
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     private fun handleFishEvent(event: PlayerFishEvent) {
         val player = event.player
@@ -380,7 +536,8 @@ internal object FishingRodListener : Listener {
             return
         }
 
-        // 2. Manual reel on primary bobber -> also retrieve all extra bobbers (awarding any catches!)
+        // 2. Fallback if primary bobber is reeled externally (not via our controlled single/shift reel):
+        //    if Shift-reeling pull remaining extras, otherwise promote an extra hook so other bobbers stay active!
         if (event.state == PlayerFishEvent.State.REEL_IN ||
             event.state == PlayerFishEvent.State.CAUGHT_FISH ||
             event.state == PlayerFishEvent.State.CAUGHT_ENTITY ||
@@ -388,12 +545,20 @@ internal object FishingRodListener : Listener {
             event.state == PlayerFishEvent.State.FAILED_ATTEMPT
         ) {
             if (hookHandle != null && !FishingRod.isExtraHook(hookHandle) && player.uniqueId !in retrievingPlayers) {
-                val hand = event.hand ?: findAnyRodHand(player) ?: EquipmentSlot.HAND
-                val stack = player.inventory.getItem(hand)
-                if (!stack.isEmpty) {
-                    retrieveExtraHooks(player, hand, stack.unwrap())
+                if (player.isSneaking) {
+                    val hand = event.hand ?: findAnyRodHand(player) ?: EquipmentSlot.HAND
+                    val stack = player.inventory.getItem(hand)
+                    if (!stack.isEmpty) {
+                        retrieveExtraHooks(player, hand, stack.unwrap())
+                    } else {
+                        clearExtraHooks(player.uniqueId)
+                    }
                 } else {
-                    clearExtraHooks(player.uniqueId)
+                    runTask {
+                        if (player.isOnline && !player.isDead && player.serverPlayer.fishing == null) {
+                            promoteNextExtraHook(player)
+                        }
+                    }
                 }
             }
         }
@@ -465,6 +630,65 @@ internal object FishingRodListener : Listener {
         extraHooksByPlayer.computeIfAbsent(player.uniqueId) { CopyOnWriteArrayList() }.add(extraHook)
         Projectile.spawnProjectile(extraHook, serverLevel, nmsStack)
         novaBehavior?.logic?.onCast(player, rodStack.clone(), hand, extraHook.bukkitEntity as FishHook)
+    }
+
+    internal fun getAliveExtraHooks(playerId: UUID): List<FishingHook> {
+        val list = extraHooksByPlayer[playerId] ?: return emptyList()
+        val alive = ArrayList<FishingHook>(list.size)
+        for (hook in list) {
+            if (hook.isRemoved) {
+                list.remove(hook)
+                FishingRod.extraHookIds.remove(hook.id)
+            } else {
+                alive += hook
+            }
+        }
+        if (list.isEmpty()) extraHooksByPlayer.remove(playerId, list)
+        return alive
+    }
+
+    internal fun countActiveHooks(player: Player): Int {
+        val primary = player.serverPlayer.fishing
+        val primaryCount = if (primary != null && !primary.isRemoved) 1 else 0
+        return primaryCount + getAliveExtraHooks(player.uniqueId).size
+    }
+
+    internal fun selectLookedAtHook(player: Player, candidates: List<FishingHook>): FishingHook {
+        if (candidates.size <= 1) return candidates.first()
+        val eye = player.eyeLocation
+        val dir = eye.direction
+        val positions = candidates.map { Triple(it.x, it.y, it.z) }
+        val idx = FishingRod.selectLookedAtHookIndex(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, positions)
+        return candidates[idx]
+    }
+
+    internal fun retrievePrimaryHookOnly(
+        player: Player,
+        hook: FishingHook,
+        hand: EquipmentSlot,
+        nmsStack: NmsItemStack
+    ): Int {
+        val wasMarked = retrievingPlayers.add(player.uniqueId)
+        return try {
+            hook.retrieve(nmsStack, hand.nmsInteractionHand)
+        } finally {
+            if (wasMarked) retrievingPlayers.remove(player.uniqueId)
+        }
+    }
+
+    internal fun promoteNextExtraHook(player: Player): FishingHook? {
+        val list = extraHooksByPlayer[player.uniqueId] ?: return null
+        while (list.isNotEmpty()) {
+            val next = list.removeAt(0)
+            FishingRod.extraHookIds.remove(next.id)
+            if (!next.isRemoved) {
+                player.serverPlayer.fishing = next
+                if (list.isEmpty()) extraHooksByPlayer.remove(player.uniqueId, list)
+                return next
+            }
+        }
+        extraHooksByPlayer.remove(player.uniqueId, list)
+        return null
     }
 
     internal fun retrieveSingleExtraHook(
