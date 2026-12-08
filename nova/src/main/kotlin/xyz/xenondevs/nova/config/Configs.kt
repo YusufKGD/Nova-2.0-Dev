@@ -99,18 +99,18 @@ internal object NovaConfigBackend : ConfigBackend {
         CONFIGS[id] // get config now to load it into memory
     }
     
-    private fun resolveConfigPath(id: Key): Path {
+    private fun resolveConfigPath(id: Key): Path? {
         val dataFolder = when (id.namespace()) {
             "nova" -> DATA_FOLDER
             else -> AddonBootstrapper.addons.firstOrNull { it.namespace() == id.namespace() }?.dataFolder
-                ?: throw IllegalArgumentException("No addon with id ${id.namespace()} found")
+                ?: return null
         }
         return dataFolder.resolve("configs").resolve(id.value() + ".yml")
     }
     
     override fun load(id: Key): JsonElement? {
         try {
-            val path = resolveConfigPath(id)
+            val path = resolveConfigPath(id) ?: return JsonObject(emptyMap())
             if (path.exists()) {
                 ConfigWatcher.watchConfig(path)
                 return path.bufferedReader().use(::readYamlAsJson)
@@ -124,7 +124,7 @@ internal object NovaConfigBackend : ConfigBackend {
     }
     
     override fun getLastModified(id: Key): Long {
-        val path = resolveConfigPath(id)
+        val path = resolveConfigPath(id) ?: return 0L
         if (!path.exists())
             return 0L
         return path.getLastModifiedTime().toMillis()
