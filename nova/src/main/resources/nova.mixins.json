@@ -33,6 +33,7 @@
     "block.particle.EntityMixin",
     "block.particle.ServerLevelMixin",
     "block.pickitem.ServerGamePacketListenerImplMixin",
+    "block.sound.BlockItemMixin",
     "block.sound.EntityMixin",
     "block.sound.LivingEntityMixin",
     "block.sound.ServerLevelMixin",

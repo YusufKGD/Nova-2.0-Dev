@@ -162,17 +162,18 @@ open class Button(
 
     private fun playButtonSound(block: Block, state: NovaBlockState, pressed: Boolean, actor: Player?) {
         val soundKey = (if (pressed) clickOnSound else clickOffSound).asString()
-        val pitch = if (pressed) 0.6f else 0.5f
-        val excludeActor = actor != null && SoundEngine.shouldExcludeInteractingPlayer(state, pressed)
+        // Vanilla ButtonBlock.playSound uses default volume=1.0f, pitch=1.0f because sounds.json
+        // already encodes volume=0.3 and pitch=0.6 (on) / 0.5 (off) on block.*_button.click_on/off.
+        val excludeActor = pressed && actor != null && SoundEngine.shouldExcludeInteractingPlayer(state, true)
         val loc = block.center
         if (excludeActor) {
             for (viewer in block.world.players) {
                 if (viewer != actor && viewer.location.distanceSquared(loc) <= 256.0) {
-                    viewer.playSound(loc, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
+                    viewer.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, 1.0f)
                 }
             }
         } else {
-            block.world.playSound(loc, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
+            block.world.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, 1.0f)
         }
     }
 

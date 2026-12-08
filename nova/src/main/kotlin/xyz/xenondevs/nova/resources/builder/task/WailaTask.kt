@@ -1,3 +1,5 @@
+@file:OptIn(InternalResourcePackDTO::class)
+
 package xyz.xenondevs.nova.resources.builder.task
 
 import org.bukkit.block.data.BlockData
@@ -5,11 +7,15 @@ import xyz.xenondevs.nova.config.MAIN_CONFIG
 import xyz.xenondevs.nova.config.entry
 import xyz.xenondevs.nova.integration.customitems.CustomItemServiceManager
 import xyz.xenondevs.nova.registry.NovaRegistries
+import xyz.xenondevs.nova.registry.ProtoBlockState
 import xyz.xenondevs.nova.resources.ResourcePath
 import xyz.xenondevs.nova.resources.ResourceType
 import xyz.xenondevs.nova.resources.builder.ResourcePackBuilder
+import xyz.xenondevs.nova.resources.builder.data.InternalResourcePackDTO
+import xyz.xenondevs.nova.resources.builder.data.ItemModel
 import xyz.xenondevs.nova.resources.builder.font.Font
 import xyz.xenondevs.nova.resources.builder.font.provider.bitmap.BitmapProvider
+import xyz.xenondevs.nova.resources.builder.task.basepack.BasePacks
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
 import xyz.xenondevs.nova.ui.waila.WailaIcon
 import xyz.xenondevs.nova.ui.waila.WailaIconProvider
@@ -17,7 +23,10 @@ import xyz.xenondevs.nova.ui.waila.WailaToolIconProvider
 import xyz.xenondevs.nova.ui.waila.overlay.WailaManager
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.toPropertyStringMap
+import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.blockType
+import xyz.xenondevs.nova.world.block.state.model.BackingStateBlockModelProvider
+import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelProvider
 import xyz.xenondevs.tessera.NioPack
 import xyz.xenondevs.tessera.RenderRequest
 import xyz.xenondevs.tessera.RenderResult
@@ -82,11 +91,19 @@ class WailaTask(
 ), PackTask {
     
     override val stage = BuildStage.POST_WORLD
-    override val runsAfter = setOf(ItemModelContent.Write::class)
+    override val runsAfter = setOf(
+        ExtractTask::class,
+        BasePacks.Include::class,
+        ModelContent.Write::class,
+        ItemModelContent.Write::class,
+        BlockStateContent.Write::class
+    )
     override val runsBefore = setOf(MovedFontContent.Write::class, FontContent.Write::class, TextureIconContent.Write::class)
     
     private val fontContent by builder.getBuildDataLazily<FontContent>()
     private val movedFontContent by builder.getBuildDataLazily<MovedFontContent>()
+    private val blockStateContent by builder.getBuildDataLazily<BlockStateContent>()
+    private val itemModelContent by builder.getBuildDataLazily<ItemModelContent>()
     
     private val font = Font(ResourcePath(ResourceType.Font, "nova", "waila_textures"))
     private var codePoint = 0
@@ -133,11 +150,41 @@ class WailaTask(
                 for (blockState in blockType.createBlockDataStates()) {
                     icons[blockState] = providers
                         .firstNotNullOfOrNull { provider -> provider.getIcon(blockState) }
+                        ?: resolveFallbackNovaBlockIcon(blockState)
                         ?: continue
                 }
             }
         
         return icons
+    }
+    
+    private fun resolveFallbackNovaBlockIcon(blockState: BlockData): WailaIcon? {
+        if (blockState !is NovaBlockState)
+            return null
+        return when (val provider = ResourceLookups.blockModel[ProtoBlockState.from(blockState)]) {
+            is BackingStateBlockModelProvider -> {
+                val bsdPath = ResourcePath.of(ResourceType.BlockStateDefinition, provider.info.blockType.key)
+                val definition = blockStateContent[bsdPath] ?: return null
+                val props = provider.info.vanillaBlockState.toPropertyStringMap()
+                val modelPath = definition.getModels(props).firstOrNull()?.firstOrNull()?.model ?: return null
+                WailaIcon.Model(modelPath, WailaIcon.Framing.Fit(0.05f))
+            }
+            
+            is DisplayEntityBlockModelProvider -> {
+                val itemKey = provider.info.models.firstOrNull()?.model ?: return null
+                val itemDef = itemModelContent[ResourcePath.of(ResourceType.ItemModelDefinition, itemKey)] ?: return null
+                val modelPath = extractFirstModelPath(itemDef.model) ?: return null
+                WailaIcon.Model(modelPath, WailaIcon.Framing.Fit(0.05f))
+            }
+            
+            else -> null
+        }
+    }
+    
+    private fun extractFirstModelPath(model: ItemModel): ResourcePath<ResourceType.Model>? = when (model) {
+        is ItemModel.Default -> model.model
+        is ItemModel.Composite -> model.models.firstNotNullOfOrNull(::extractFirstModelPath)
+        else -> null
     }
     
     private fun renderIcons(icons: Set<WailaIcon>): Map<WailaIcon, FontChar> {

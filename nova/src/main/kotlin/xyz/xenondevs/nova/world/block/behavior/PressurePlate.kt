@@ -139,9 +139,10 @@ open class PressurePlate(
             block.setBlockData(updated, false)
             notifyRedstoneNeighbors(block, updated)
 
+            // Vanilla BasePressurePlateBlock.checkPressed uses default volume=1.0f, pitch=1.0f because
+            // sounds.json already encodes volume=0.3 and pitch=0.8/0.7 (wood) or 0.6/0.5 (stone).
             val soundKey = (if (nowPowered) onSound else offSound).asString()
-            val pitch = if (nowPowered) 0.8f else 0.7f
-            block.world.playSound(block.center, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
+            block.world.playSound(block.center, soundKey, SoundCategory.BLOCKS, 1.0f, 1.0f)
 
             val gameEvent = if (nowPowered) GameEvent.BLOCK_ACTIVATE else GameEvent.BLOCK_DEACTIVATE
             block.world.sendGameEvent(triggerEntity, gameEvent, Vector(block.x, block.y, block.z))

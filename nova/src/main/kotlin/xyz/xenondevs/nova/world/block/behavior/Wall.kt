@@ -237,7 +237,12 @@ open class Wall : BlockBehavior {
         }
 
         /**
-         * Pure center-post decision logic matching vanilla `WallBlock.shouldRaisePost`.
+         * Pure center-post decision logic matching vanilla `WallBlock.shouldRaisePost`:
+         * - Always raises a post if a wall directly above has `up = true`.
+         * - Raises a post for isolated posts (0 connections), dead ends (1 connection),
+         *   L-corners (2 perpendicular connections), and T-junctions (3 connections).
+         * - Lowers the post for straight walls (N+S or E+W) AND 4-way `+` intersections (N+S+E+W),
+         *   unless neither opposite pair is `TALL` and the block above overrides or covers the post.
          */
         internal fun shouldRaisePost(
             north: BukkitWall.Height,
@@ -248,29 +253,22 @@ open class Wall : BlockBehavior {
             aboveCoversPost: Boolean,
             aboveIsWallPostOverride: Boolean
         ): Boolean {
-            if (aboveIsWallWithPost || aboveIsWallPostOverride)
+            if (aboveIsWallWithPost)
                 return true
-            val hasNorth = north != BukkitWall.Height.NONE
-            val hasEast = east != BukkitWall.Height.NONE
-            val hasSouth = south != BukkitWall.Height.NONE
-            val hasWest = west != BukkitWall.Height.NONE
 
-            // Straight north-south or straight east-west wall without post overhead lowers its post.
-            // If both opposite sides are already TALL (e.g. another wall or full block stacked directly above),
-            // stay flush with no protruding center post (matching vanilla WallBlock.shouldRaisePost).
-            val straightNS = hasNorth && hasSouth && !hasEast && !hasWest
-            val straightEW = hasEast && hasWest && !hasNorth && !hasSouth
-            if (straightNS) {
-                if (north == BukkitWall.Height.TALL && south == BukkitWall.Height.TALL)
-                    return false
-                return aboveCoversPost
-            }
-            if (straightEW) {
-                if (east == BukkitWall.Height.TALL && west == BukkitWall.Height.TALL)
-                    return false
-                return aboveCoversPost
-            }
-            return true
+            val northNone = north == BukkitWall.Height.NONE
+            val southNone = south == BukkitWall.Height.NONE
+            val eastNone = east == BukkitWall.Height.NONE
+            val westNone = west == BukkitWall.Height.NONE
+            val hasCorner = (northNone && southNone && westNone && eastNone) ||
+                    (northNone != southNone) ||
+                    (westNone != eastNone)
+            if (hasCorner)
+                return true
+
+            val hasHighWall = (north == BukkitWall.Height.TALL && south == BukkitWall.Height.TALL) ||
+                    (east == BukkitWall.Height.TALL && west == BukkitWall.Height.TALL)
+            return if (hasHighWall) false else (aboveIsWallPostOverride || aboveCoversPost)
         }
 
     }

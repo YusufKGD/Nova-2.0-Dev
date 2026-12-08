@@ -9,13 +9,22 @@ import net.minecraft.sounds.SoundSource
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.AbstractCauldronBlock
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.ButtonBlock
+import net.minecraft.world.level.block.ComposterBlock
 import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.FenceGateBlock
+import net.minecraft.world.level.block.FlowerPotBlock
 import net.minecraft.world.level.block.LeverBlock
+import net.minecraft.world.level.block.NoteBlock
+import net.minecraft.world.level.block.ShelfBlock
+import net.minecraft.world.level.block.SignBlock
+import net.minecraft.world.level.block.SweetBerryBushBlock
 import net.minecraft.world.level.block.TrapDoorBlock
+import net.minecraft.world.level.block.state.BlockState
 import org.bukkit.Sound
 import org.bukkit.craftbukkit.CraftSound
 import org.bukkit.event.Listener
@@ -30,6 +39,7 @@ import xyz.xenondevs.nova.util.MINECRAFT_SERVER
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.registerEvents
 import xyz.xenondevs.nova.util.take
+import xyz.xenondevs.nova.world.block.NovaBlock
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.logic.PacketBlocks
 import xyz.xenondevs.nova.world.block.sound.SoundGroup
@@ -92,6 +102,60 @@ internal object SoundEngine : Listener, PacketListener {
         } ?: return false
         return !overridesSound(predictedSound)
     }
+
+    /**
+     * Returns `true` if the server should include [player] when broadcasting a vanilla `BlockItem`
+     * placement [sound], because the client skipped local `BlockItem.place()` prediction.
+     *
+     * This happens whenever [player] places a vanilla block (such as a pressure plate or button)
+     * against a [NovaBlock] whose clientside backing state intercepts right-click (e.g. `NoteBlock`,
+     * `FenceGateBlock`, `ButtonBlock`, `DoorBlock`, `TrapDoorBlock`, `SignBlock`, `ShelfBlock`,
+     * `FlowerPotBlock`, `SweetBerryBushBlock`) while not sneaking, or lacks face sturdiness on the
+     * clicked face, or when [sound] itself is overridden in [ResourceLookups.soundOverrides].
+     */
+    @JvmStatic
+    fun shouldIncludePlacingPlayer(
+        level: Level,
+        player: Player,
+        context: BlockPlaceContext,
+        sound: SoundEvent
+    ): Boolean {
+        if (overridesSound(sound))
+            return true
+        if (context.replacingClickedOnBlock())
+            return false
+
+        val clickedFace = context.clickedFace
+        val supportPos = context.clickedPos.relative(clickedFace.opposite)
+        val supportState = level.getBlockState(supportPos)
+        if (supportState.block !is NovaBlock)
+            return false
+
+        val clientsideState = PacketBlocks.getClientSideState(supportState)
+        if (!player.isSecondaryUseActive && clientsideInterceptsRightClick(clientsideState))
+            return true
+        if (!clientsideState.isFaceSturdy(level, supportPos, clickedFace))
+            return true
+        return false
+    }
+
+    private fun clientsideInterceptsRightClick(state: BlockState): Boolean =
+        when (val block = state.block) {
+            is NoteBlock,
+            is FenceGateBlock,
+            is ButtonBlock,
+            is LeverBlock,
+            is SignBlock,
+            is ShelfBlock,
+            is FlowerPotBlock,
+            is SweetBerryBushBlock,
+            is ComposterBlock,
+            is AbstractCauldronBlock -> true
+
+            is DoorBlock -> block.type().canOpenByHand()
+            is TrapDoorBlock -> block.type.canOpenByHand()
+            else -> false
+        }
 
     @JvmStatic
     fun broadcast(entity: Entity, oldSound: SoundEvent, newSound: SoundEvent, volume: Float, pitch: Float) {
