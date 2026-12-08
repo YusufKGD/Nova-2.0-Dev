@@ -107,6 +107,17 @@ open class DoubleWaterPlant(
         }
     }
 
+    override fun getLinkedBlocks(block: Block, state: NovaBlockState): List<Block> {
+        val half = state[DOUBLE_BLOCK_HALF] ?: return emptyList()
+        val other = block.getRelative(if (half == Bisected.Half.BOTTOM) BlockFace.UP else BlockFace.DOWN)
+        val otherState = other.blockData as? NovaBlockState
+        return if (otherState != null && otherState.blockType == state.blockType && otherState[DOUBLE_BLOCK_HALF] != half) {
+            listOf(block, other)
+        } else {
+            listOf(block)
+        }
+    }
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,

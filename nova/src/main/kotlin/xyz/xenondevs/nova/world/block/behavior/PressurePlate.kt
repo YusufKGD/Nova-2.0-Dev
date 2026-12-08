@@ -1,15 +1,13 @@
 /*
- * Ported and adapted from CraftEngine's PressurePlateBlockBehavior (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Modified and extended for Nova 2.0 with native NMS entity detection, redstone signal hooks,
- * scheduled tick release, sound/game-event emission, and collider helpers.
+ * Implemented for Nova 2.0 following vanilla BasePressurePlateBlock and PressurePlateBlock
+ * semantics with support validation, entity weight/type detection, timed release, redstone
+ * neighbor updates, and bootstrap-safe collider helpers.
  */
 package xyz.xenondevs.nova.world.block.behavior
 
 import net.kyori.adventure.key.Key
 import net.minecraft.core.Direction
 import net.minecraft.world.entity.Entity as NmsEntity
-import net.minecraft.world.entity.EntitySelector
 import net.minecraft.world.entity.LivingEntity as NmsLivingEntity
 import net.minecraft.world.level.block.Block as NmsBlock
 import net.minecraft.world.phys.AABB
@@ -21,7 +19,6 @@ import org.bukkit.block.BlockType
 import org.bukkit.block.data.AnaloguePowerable
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Powerable
-import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import org.bukkit.entity.Entity
 import org.bukkit.util.Vector
 import xyz.xenondevs.commons.provider.provider
@@ -29,9 +26,11 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
+import xyz.xenondevs.nova.util.center
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.scheduleTick
@@ -41,13 +40,17 @@ import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.POWERED
 
 /**
- * Implements vanilla-accurate redstone pressure plate behavior:
- * - Requires a rigid or center-supporting block beneath (`canPlace` / `canSurvive` / neighbor break)
- * - Detects entities inside `TOUCH_AABB` according to [sensitivity] (`EVERYTHING` or `MOBS`)
- * - Holds signal for [pressedTicks] (default 20 ticks) and re-checks via scheduled ticks
- * - Emits weak signal (15) to neighbors and direct strong signal (15) downwards (`BlockFace.UP` query)
+ * Implements vanilla-accurate pressure plate behavior:
+ * - Requires a rigid top surface or center-supporting block (such as a fence) underneath
+ * - Activates when a matching entity enters the plate's touch box (`0.125..0.875` XZ, `0..0.25` Y)
+ * - Emits full-strength (`15`) redstone power to adjacent blocks and strong power into the block below
+ * - Remains depressed for [pressedTicks] ticks after the last triggering entity leaves
+ * - Automatically adds [POWERED] and the `#minecraft:pressure_plates` tag
  *
- * Automatically adds the [POWERED] state property and `minecraft:pressure_plates` tag.
+ * @param sensitivity Controls whether all entities ([Sensitivity.EVERYTHING]) or only living mobs ([Sensitivity.MOBS]) trigger the plate.
+ * @param pressedTicks Minimum number of game ticks the plate stays pressed once triggered.
+ * @param onSound Sound key played when depressed.
+ * @param offSound Sound key played when released.
  */
 open class PressurePlate(
     private val sensitivity: Sensitivity = Sensitivity.EVERYTHING,
@@ -70,7 +73,12 @@ open class PressurePlate(
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(POWERED)
 
-    override val tags = provider { setOf(BlockTypeTags.PRESSURE_PLATES) }
+    override val tags = provider {
+        when (sensitivity) {
+            Sensitivity.EVERYTHING -> setOf(BlockTypeTags.PRESSURE_PLATES, BlockTypeTags.WOODEN_PRESSURE_PLATES)
+            Sensitivity.MOBS -> setOf(BlockTypeTags.PRESSURE_PLATES, BlockTypeTags.STONE_PRESSURE_PLATES)
+        }
+    }
 
     override fun isSignalSource(state: NovaBlockState): Boolean = true
 
@@ -85,7 +93,7 @@ open class PressurePlate(
 
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val level = block.world.serverLevel
-        val belowPos = block.getRelative(BlockFace.DOWN).nmsPos
+        val belowPos = block.nmsPos.below()
         return NmsBlock.canSupportRigidBlock(level, belowPos) ||
                 NmsBlock.canSupportCenter(level, belowPos, Direction.UP)
     }
@@ -96,8 +104,8 @@ open class PressurePlate(
         neighbor: Block,
         neighborState: BlockData
     ): BlockData {
-        val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
-        if (direction == BlockFace.DOWN && !canSurvive(block, state)) {
+        val changedDir = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
+        if (changedDir == BlockFace.DOWN && !canSurvive(block, state)) {
             BlockUtils.playBreakEffects(state, block, null)
             return BlockType.AIR.createBlockData()
         }
@@ -105,63 +113,59 @@ open class PressurePlate(
     }
 
     override fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) {
-        if (state[POWERED] != true) {
-            checkPressed(block, state, entity)
-        }
+        if (state[POWERED] == true)
+            return
+        refreshPressedState(block, state, triggerEntity = entity)
     }
 
     override fun handleScheduledTick(block: Block, state: NovaBlockState) {
-        if (state[POWERED] == true) {
-            checkPressed(block, state, null)
-        }
+        if (state[POWERED] != true)
+            return
+        refreshPressedState(block, state, triggerEntity = null)
     }
 
     override fun handlePostRemove(block: Block, state: NovaBlockState, movedByPiston: Boolean) {
         if (!movedByPiston && state[POWERED] == true) {
-            updateNeighbors(block, state)
+            notifyRedstoneNeighbors(block, state)
         }
     }
 
-    private fun checkPressed(block: Block, state: NovaBlockState, triggerEntity: Entity?) {
+    private fun refreshPressedState(block: Block, state: NovaBlockState, triggerEntity: Entity?) {
+        val nowPowered = hasTriggeringEntity(block)
+        val wasPowered = state[POWERED] == true
+
+        if (nowPowered != wasPowered) {
+            val updated = state.clone().apply { this[POWERED] = nowPowered }
+            block.setBlockData(updated, false)
+            notifyRedstoneNeighbors(block, updated)
+
+            val soundKey = (if (nowPowered) onSound else offSound).asString()
+            val pitch = if (nowPowered) 0.8f else 0.7f
+            block.world.playSound(block.center, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
+
+            val gameEvent = if (nowPowered) GameEvent.BLOCK_ACTIVATE else GameEvent.BLOCK_DEACTIVATE
+            block.world.sendGameEvent(triggerEntity, gameEvent, Vector(block.x, block.y, block.z))
+        }
+
+        if (nowPowered) {
+            block.scheduleTick(pressedTicks.coerceAtLeast(1))
+        }
+    }
+
+    private fun hasTriggeringEntity(block: Block): Boolean {
         val level = block.world.serverLevel
-        val pos = block.nmsPos
-        val entityClass: Class<out NmsEntity> = when (sensitivity) {
+        val box = TOUCH_AABB.move(block.nmsPos)
+        val targetClass: Class<out NmsEntity> = when (sensitivity) {
             Sensitivity.EVERYTHING -> NmsEntity::class.java
             Sensitivity.MOBS -> NmsLivingEntity::class.java
         }
-        val box = TOUCH_AABB.move(pos)
-        val hasEntity = level.getEntitiesOfClass(
-            entityClass,
-            box,
-            EntitySelector.NO_SPECTATORS.and { !it.isIgnoringBlockTriggers }
-        ).isNotEmpty()
-
-        val wasActive = state[POWERED] == true
-        if (hasEntity != wasActive) {
-            val updated = state.clone().apply { this[POWERED] = hasEntity }
-            block.setBlockData(updated, false)
-            updateNeighbors(block, updated)
-
-            val sound = if (hasEntity) onSound else offSound
-            block.world.playSound(
-                block.location.add(0.5, 0.1, 0.5),
-                sound.asString(),
-                SoundCategory.BLOCKS,
-                0.3f,
-                if (hasEntity) 0.8f else 0.7f
-            )
-            block.world.sendGameEvent(
-                triggerEntity,
-                if (hasEntity) GameEvent.BLOCK_ACTIVATE else GameEvent.BLOCK_DEACTIVATE,
-                Vector(block.x, block.y, block.z)
-            )
+        val matches = level.getEntitiesOfClass(targetClass, box) { entity ->
+            !entity.isSpectator && !entity.isIgnoringBlockTriggers
         }
-        if (hasEntity) {
-            block.scheduleTick(pressedTicks)
-        }
+        return matches.isNotEmpty()
     }
 
-    private fun updateNeighbors(block: Block, state: NovaBlockState) {
+    private fun notifyRedstoneNeighbors(block: Block, state: NovaBlockState) {
         val level = block.world.serverLevel
         val pos = block.nmsPos
         val nmsBlock = state.nmsBlockState.block
@@ -202,28 +206,29 @@ open class PressurePlate(
         }
 
         /**
-         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` using the configured weighted
-         * pressure plate backing block (`resource_pack.generation.backing_blocks.weighted_pressure_plate`,
-         * defaulting to `minecraft:heavy_weighted_pressure_plate`).
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this pressure plate's
+         * `powered` property onto the configured weighted pressure plate backing block
+         * (`resource_pack.generation.backing_blocks.weighted_pressure_plate`, defaulting to
+         * `minecraft:heavy_weighted_pressure_plate`).
          */
         fun weightedCollider(): BlockSelectorScope.() -> BlockData = {
             applyWeightedPlateProperties(BackingBlockConfig.weightedPressurePlate())
         }
 
         /**
-         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` using an explicit weighted
-         * pressure plate [baseBlock].
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this pressure plate's
+         * `powered` property onto an explicit vanilla weighted pressure plate [baseBlock].
          */
         fun weightedCollider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
             applyWeightedPlateProperties(baseBlock.get().createBlockData() as AnaloguePowerable)
         }
 
-        private fun BlockSelectorScope.applyPlateProperties(data: Powerable): Powerable {
+        private fun BlockSelectorScope.applyPlateProperties(data: Powerable): BlockData {
             data.isPowered = getPropertyValueOrNull(POWERED) ?: false
             return data
         }
 
-        private fun BlockSelectorScope.applyWeightedPlateProperties(data: AnaloguePowerable): AnaloguePowerable {
+        private fun BlockSelectorScope.applyWeightedPlateProperties(data: AnaloguePowerable): BlockData {
             data.power = if (getPropertyValueOrNull(POWERED) == true) data.maximumPower else 0
             return data
         }

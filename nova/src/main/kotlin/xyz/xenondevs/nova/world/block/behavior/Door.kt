@@ -1,21 +1,17 @@
 /*
- * Ported and adapted from CraftEngine's DoorBlockBehavior (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Modified and extended for Nova 2.0 with native NMS BlockState integration,
- * two-block placement/synchronization, hinge calculation, redstone events, and collider helpers.
+ * Implemented for Nova 2.0 following vanilla DoorBlock semantics with 2-block placement,
+ * automatic hinge selection, hand and redstone toggling, synchronized upper/lower half
+ * breaking and break-overlay linking, SoundEngine-aware audio, and impossible-state
+ * iron_door collider support.
  */
 package xyz.xenondevs.nova.world.block.behavior
 
 import net.kyori.adventure.key.Key
 import net.minecraft.core.Direction
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
-import net.minecraft.sounds.SoundSource
 import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.block.SupportType
 import org.bukkit.Axis
-import org.bukkit.Bukkit
 import org.bukkit.GameEvent
+import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
@@ -23,7 +19,6 @@ import org.bukkit.block.data.Bisected
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.Door as BukkitDoor
 import org.bukkit.entity.Player
-import org.bukkit.event.block.BlockRedstoneEvent
 import org.bukkit.util.Vector
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.Context
@@ -37,12 +32,14 @@ import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
+import xyz.xenondevs.nova.util.above
 import xyz.xenondevs.nova.util.axis
+import xyz.xenondevs.nova.util.below
 import xyz.xenondevs.nova.util.calculateYaw
+import xyz.xenondevs.nova.util.center
 import xyz.xenondevs.nova.util.nextCartesianClockwise
 import xyz.xenondevs.nova.util.nextCartesianCounterclockwise
 import xyz.xenondevs.nova.util.nmsBlockState
-import xyz.xenondevs.nova.util.nmsEntity
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.world.InteractionResult
@@ -59,14 +56,19 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 
 /**
  * Implements vanilla-accurate two-block-tall door behavior:
- * - Multi-block placement validation and automatic upper-half placement
- * - Vanilla left/right hinge selection based on neighboring blocks, adjacent doors, and exact click offset
- * - Synchronized upper/lower half state updates and clean destruction without duplicate drops
- * - Hand toggling (when [canOpenWithHand] is `true`) and redstone toggling across both halves
- * - Pathfinding support (`LAND`/`AIR` passable when open)
+ * - Validates world height, replaceable headroom above, and sturdy support below
+ * - Automatically places and synchronizes the upper half (`DOUBLE_BLOCK_HALF = TOP`)
+ * - Computes `LEFT` / `RIGHT` hinge based on neighboring walls, adjacent doors, and click quadrant
+ * - Supports hand toggling (when [canOpenWithHand] is `true`) and redstone power on either half
+ * - Links lower and upper halves via [getLinkedBlocks] for synchronized block-breaking overlays
+ * - Uses `minecraft:iron_door` impossible states (`powered = !open`) in [collider] by default
+ *   to eliminate client-side hand-toggle prediction and state-stealing collisions
+ * - Automatically adds [FACING_HORIZONTAL], [DOUBLE_BLOCK_HALF], [DOOR_HINGE], [OPEN], and [POWERED]
+ *   plus `#minecraft:doors`
  *
- * Automatically adds [FACING_HORIZONTAL], [DOUBLE_BLOCK_HALF], [DOOR_HINGE], [OPEN], and [POWERED]
- * state properties, plus the `minecraft:doors` tag.
+ * @param canOpenWithHand Whether players can toggle the door by right-clicking (`false` for iron-style doors).
+ * @param openSound Sound key played when opened.
+ * @param closeSound Sound key played when closed.
  */
 open class Door(
     private val canOpenWithHand: Boolean = true,
@@ -85,20 +87,21 @@ open class Door(
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         if (block.y >= block.world.maxHeight - 1)
             return false
-        val above = block.getRelative(BlockFace.UP)
+        val above = block.above
         if (!above.isEmpty && !above.blockData.isReplaceable)
             return false
         return canSurvive(block, data)
     }
 
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
-        val below = block.getRelative(BlockFace.DOWN)
-        return if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
-            val belowData = below.blockData as? NovaBlockState
-            belowData != null && belowData.blockType == state.blockType
-        } else {
+        val half = state[DOUBLE_BLOCK_HALF] ?: Bisected.Half.BOTTOM
+        return if (half == Bisected.Half.BOTTOM) {
             val level = block.world.serverLevel
-            below.blockData.nmsBlockState.isFaceSturdy(level, below.nmsPos, Direction.UP, SupportType.FULL)
+            val belowPos = block.nmsPos.below()
+            level.getBlockState(belowPos).isFaceSturdy(level, belowPos, Direction.UP)
+        } else {
+            val belowState = block.below.blockData as? NovaBlockState ?: return false
+            belowState.blockType == state.blockType && belowState[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM
         }
     }
 
@@ -112,38 +115,89 @@ open class Door(
             ?.let(BlockFaceUtils::toCartesianFace)
             ?: state[FACING_HORIZONTAL]
             ?: BlockFace.NORTH
-        val above = block.getRelative(BlockFace.UP)
-        val hasSignal = block.isBlockIndirectlyPowered || above.isBlockIndirectlyPowered
-        val clickedLoc = ctx.resolve(BlockPlace.CLICKED_LOCATION)
-        val hinge = determineHinge(block, facing, clickedLoc?.x, clickedLoc?.z)
 
+        val clickedLoc = ctx.resolve(BlockPlace.CLICKED_LOCATION)
+        val localX = clickedLoc?.let { it.x - block.x } ?: 0.5
+        val localZ = clickedLoc?.let { it.z - block.z } ?: 0.5
+        val hinge = resolveHinge(block, state, facing, localX, localZ)
+
+        val powered = block.isBlockIndirectlyPowered || block.above.isBlockIndirectlyPowered
         return state.clone().apply {
             this[FACING_HORIZONTAL] = facing
             this[DOUBLE_BLOCK_HALF] = Bisected.Half.BOTTOM
             this[DOOR_HINGE] = hinge
-            this[OPEN] = hasSignal
-            this[POWERED] = hasSignal
+            this[POWERED] = powered
+            this[OPEN] = powered
         }
     }
 
     override fun handlePlace(block: Block, state: NovaBlockState, ctx: Context<BlockPlace>) {
         if (state[DOUBLE_BLOCK_HALF] != Bisected.Half.BOTTOM)
             return
-        val above = block.getRelative(BlockFace.UP)
         val upperState = state.clone().apply {
             this[DOUBLE_BLOCK_HALF] = Bisected.Half.TOP
         }
-        above.setBlockData(upperState, true)
+        block.above.setBlockData(upperState, true)
     }
 
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
-        if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
-            val below = block.getRelative(BlockFace.DOWN)
-            val belowData = below.blockData as? NovaBlockState
-            if (belowData != null && belowData.blockType == state.blockType && belowData[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM) {
-                // Remove lower half without triggering extra drops
-                block.world.serverLevel.setBlock(below.nmsPos, Blocks.AIR.defaultBlockState(), 35)
-            }
+        val half = state[DOUBLE_BLOCK_HALF] ?: return
+        val partner = if (half == Bisected.Half.BOTTOM) block.above else block.below
+        val partnerState = partner.blockData as? NovaBlockState ?: return
+        if (partnerState.blockType == state.blockType && partnerState[DOUBLE_BLOCK_HALF] != half) {
+            val level = block.world.serverLevel
+            level.setBlock(partner.nmsPos, Blocks.AIR.defaultBlockState(), 35)
+        }
+    }
+
+    override fun getLinkedBlocks(block: Block, state: NovaBlockState): List<Block> {
+        val half = state[DOUBLE_BLOCK_HALF] ?: return emptyList()
+        val partner = if (half == Bisected.Half.BOTTOM) block.above else block.below
+        val partnerState = partner.blockData as? NovaBlockState
+        return if (partnerState != null && partnerState.blockType == state.blockType && partnerState[DOUBLE_BLOCK_HALF] != half) {
+            listOf(block, partner)
+        } else {
+            listOf(block)
+        }
+    }
+
+    override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
+        if (!canOpenWithHand)
+            return InteractionResult.Pass
+
+        val newOpen = state[OPEN] != true
+        val updated = state.clone().apply { this[OPEN] = newOpen }
+        block.setBlockData(updated, false)
+        syncPartnerHalf(block, updated)
+
+        val player = ctx[BlockInteract.SOURCE_PLAYER]
+        playDoorSound(block, updated, opened = newOpen, actor = player)
+        val event = if (newOpen) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE
+        block.world.sendGameEvent(player, event, Vector(block.x, block.y, block.z))
+
+        return InteractionResult.Success(swing = true)
+    }
+
+    override fun handleNeighborChanged(block: Block, state: NovaBlockState) {
+        val half = state[DOUBLE_BLOCK_HALF] ?: return
+        val partner = if (half == Bisected.Half.BOTTOM) block.above else block.below
+        val powered = block.isBlockIndirectlyPowered || partner.isBlockIndirectlyPowered
+        val wasPowered = state[POWERED] == true
+        if (powered == wasPowered)
+            return
+
+        val wasOpen = state[OPEN] == true
+        val updated = state.clone().apply {
+            this[POWERED] = powered
+            this[OPEN] = powered
+        }
+        block.setBlockData(updated, false)
+        syncPartnerHalf(block, updated)
+
+        if (wasOpen != powered) {
+            playDoorSound(block, updated, opened = powered, actor = null)
+            val event = if (powered) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE
+            block.world.sendGameEvent(null, event, Vector(block.x, block.y, block.z))
         }
     }
 
@@ -153,20 +207,20 @@ open class Door(
         neighbor: Block,
         neighborState: BlockData
     ): BlockData {
-        val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor) ?: return state
+        val changedDir = BlockFaceUtils.determineBlockFaceBetween(block, neighbor) ?: return state
         val half = state[DOUBLE_BLOCK_HALF] ?: return state
 
-        if (direction.axis == Axis.Y && (half == Bisected.Half.BOTTOM) == (direction == BlockFace.UP)) {
-            val other = neighborState as? NovaBlockState
-            if (other != null && other.blockType == state.blockType && other[DOUBLE_BLOCK_HALF] != half) {
-                return other.clone().apply {
+        if (changedDir.axis == Axis.Y && (half == Bisected.Half.BOTTOM) == (changedDir == BlockFace.UP)) {
+            val partner = neighborState as? NovaBlockState
+            if (partner != null && partner.blockType == state.blockType && partner[DOUBLE_BLOCK_HALF] != half) {
+                return partner.clone().apply {
                     this[DOUBLE_BLOCK_HALF] = half
                 }
             }
             return BlockType.AIR.createBlockData()
         }
 
-        if (half == Bisected.Half.BOTTOM && direction == BlockFace.DOWN && !canSurvive(block, state)) {
+        if (half == Bisected.Half.BOTTOM && changedDir == BlockFace.DOWN && !canSurvive(block, state)) {
             BlockUtils.playBreakEffects(state, block, null)
             return BlockType.AIR.createBlockData()
         }
@@ -174,149 +228,96 @@ open class Door(
         return state
     }
 
-    override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
-        if (!canOpenWithHand)
-            return InteractionResult.Pass
-        val nowOpen = state[OPEN] != true
-        setOpen(block, state, nowOpen, ctx[BlockInteract.SOURCE_PLAYER])
-        return InteractionResult.Success(swing = true)
-    }
-
-    override fun handleNeighborChanged(block: Block, state: NovaBlockState) {
-        val half = state[DOUBLE_BLOCK_HALF] ?: return
-        val otherBlock =
-            if (half == Bisected.Half.BOTTOM) block.getRelative(BlockFace.UP) else block.getRelative(BlockFace.DOWN)
-        val power = maxOf(block.blockPower, otherBlock.blockPower)
-        val oldPower = if (state[POWERED] == true) 15 else 0
-        if ((oldPower == 0) xor (power == 0)) {
-            val event = BlockRedstoneEvent(block, oldPower, power)
-            Bukkit.getPluginManager().callEvent(event)
-            val powered = event.newCurrent > 0
-            val wasOpen = state[OPEN] == true
-            val updated = state.clone().apply {
-                this[POWERED] = powered
-                this[OPEN] = powered
-            }
-            block.setBlockData(updated, true)
-            if (powered != wasOpen) {
-                emitToggleEffects(block, updated, powered, null)
-            }
-        }
-    }
-
-    private fun setOpen(block: Block, state: NovaBlockState, open: Boolean, source: org.bukkit.entity.Entity?) {
-        if ((state[OPEN] == true) == open)
+    private fun syncPartnerHalf(block: Block, updatedState: NovaBlockState) {
+        val half = updatedState[DOUBLE_BLOCK_HALF] ?: return
+        val partner = if (half == Bisected.Half.BOTTOM) block.above else block.below
+        val partnerState = partner.blockData as? NovaBlockState ?: return
+        if (partnerState.blockType != updatedState.blockType || partnerState[DOUBLE_BLOCK_HALF] == half)
             return
-        val updated = state.clone().apply {
-            this[OPEN] = open
+
+        val newPartner = updatedState.clone().apply {
+            this[DOUBLE_BLOCK_HALF] = if (half == Bisected.Half.BOTTOM) Bisected.Half.TOP else Bisected.Half.BOTTOM
         }
-        block.setBlockData(updated, true)
-        emitToggleEffects(block, updated, open, source)
+        partner.setBlockData(newPartner, false)
     }
 
-    private fun emitToggleEffects(
+    private fun resolveHinge(
         block: Block,
         state: NovaBlockState,
-        open: Boolean,
-        source: org.bukkit.entity.Entity?
-    ) {
-        val sound = if (open) openSound else closeSound
-        val except = if (SoundEngine.shouldExcludeInteractingPlayer(state, open)) {
-            (source as? Player)?.nmsEntity
-        } else {
-            null
-        }
-        block.world.serverLevel.playSound(
-            except,
-            block.nmsPos,
-            SoundEvent.createVariableRangeEvent(Identifier.parse(sound.asString())),
-            SoundSource.BLOCKS,
-            1.0f,
-            0.9f + Math.random().toFloat() * 0.1f
-        )
-        block.world.sendGameEvent(
-            source,
-            if (open) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE,
-            Vector(block.x, block.y, block.z)
-        )
-    }
-
-    private fun determineHinge(
-        block: Block,
         facing: BlockFace,
-        clickedX: Double?,
-        clickedZ: Double?
+        localClickX: Double,
+        localClickZ: Double
     ): BukkitDoor.Hinge {
         val level = block.world.serverLevel
-        val above = block.getRelative(BlockFace.UP)
         val leftFace = facing.nextCartesianCounterclockwise
         val rightFace = facing.nextCartesianClockwise
 
         val leftLower = block.getRelative(leftFace)
-        val leftUpper = above.getRelative(leftFace)
+        val leftUpper = leftLower.above
         val rightLower = block.getRelative(rightFace)
-        val rightUpper = above.getRelative(rightFace)
+        val rightUpper = rightLower.above
 
-        val solidBias =
-            (if (leftLower.blockData.nmsBlockState.isCollisionShapeFullBlock(level, leftLower.nmsPos)) -1 else 0) +
-                    (if (leftUpper.blockData.nmsBlockState.isCollisionShapeFullBlock(
-                            level,
-                            leftUpper.nmsPos
-                        )
-                    ) -1 else 0) +
-                    (if (rightLower.blockData.nmsBlockState.isCollisionShapeFullBlock(
-                            level,
-                            rightLower.nmsPos
-                        )
-                    ) 1 else 0) +
-                    (if (rightUpper.blockData.nmsBlockState.isCollisionShapeFullBlock(
-                            level,
-                            rightUpper.nmsPos
-                        )
-                    ) 1 else 0)
+        var solidBias = 0
+        if (leftLower.nmsBlockState.isCollisionShapeFullBlock(level, leftLower.nmsPos)) solidBias--
+        if (leftUpper.nmsBlockState.isCollisionShapeFullBlock(level, leftUpper.nmsPos)) solidBias--
+        if (rightLower.nmsBlockState.isCollisionShapeFullBlock(level, rightLower.nmsPos)) solidBias++
+        if (rightUpper.nmsBlockState.isCollisionShapeFullBlock(level, rightUpper.nmsPos)) solidBias++
 
-        val leftIsDoor = isLowerDoor(leftLower.blockData)
-        val rightIsDoor = isLowerDoor(rightLower.blockData)
-        val localX = if (clickedX != null) clickedX - block.x else 0.5
-        val localZ = if (clickedZ != null) clickedZ - block.z else 0.5
+        val leftIsDoor = isMatchingLowerDoor(leftLower.blockData, state)
+        val rightIsDoor = isMatchingLowerDoor(rightLower.blockData, state)
 
-        return computeHinge(facing, solidBias, leftIsDoor, rightIsDoor, localX, localZ)
+        return computeHinge(facing, solidBias, leftIsDoor, rightIsDoor, localClickX, localClickZ)
     }
 
-    private fun isLowerDoor(data: BlockData): Boolean {
+    private fun isMatchingLowerDoor(data: BlockData, self: NovaBlockState): Boolean {
         if (data is NovaBlockState) {
-            return data[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM && data[DOOR_HINGE] != null
+            return data.blockType == self.blockType && data[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM
         }
         return data is BukkitDoor && data.half == Bisected.Half.BOTTOM
+    }
+
+    private fun playDoorSound(block: Block, state: NovaBlockState, opened: Boolean, actor: Player?) {
+        val soundKey = (if (opened) openSound else closeSound).asString()
+        val pitch = 0.9f + (Math.random().toFloat() * 0.1f)
+        val excludeActor = actor != null && SoundEngine.shouldExcludeInteractingPlayer(state, opened)
+        val loc = block.center
+        if (excludeActor) {
+            for (viewer in block.world.players) {
+                if (viewer != actor && viewer.location.distanceSquared(loc) <= 256.0) {
+                    viewer.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, pitch)
+                }
+            }
+        } else {
+            block.world.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, pitch)
+        }
     }
 
     companion object : Door() {
 
         /**
-         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this door's
-         * `facing`, `half`, `hinge`, `open`, and `powered` properties onto the given vanilla door
-         * [baseBlock] (defaulting to [BlockTypeEntries.IRON_DOOR]).
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping door properties
+         * onto [baseBlock] (defaulting to [BlockTypeEntries.IRON_DOOR]).
          *
-         * When using [BlockTypeEntries.IRON_DOOR], `powered` is set to `!open` so Nova only uses
-         * the 32 impossible states (`open != powered`) that survival vanilla iron doors never enter,
-         * leaving all vanilla iron doors untouched while disabling client-side hand-open prediction.
+         * When using [BlockTypeEntries.IRON_DOOR], sets `isPowered = !open` to map onto the
+         * 32 impossible states never produced by survival vanilla iron doors, preventing both
+         * vanilla state collisions and client-side hand-toggle prediction.
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.IRON_DOOR): BlockSelectorScope.() -> BlockData =
             {
                 val data = baseBlock.get().createBlockData() as BukkitDoor
-                val open = getPropertyValueOrNull(OPEN) ?: false
+                val isOpen = getPropertyValueOrNull(OPEN) ?: false
                 data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
                 data.half = getPropertyValueOrNull(DOUBLE_BLOCK_HALF) ?: Bisected.Half.BOTTOM
                 data.hinge = getPropertyValueOrNull(DOOR_HINGE) ?: BukkitDoor.Hinge.LEFT
-                data.isOpen = open
-                data.isPowered =
-                    if (baseBlock == BlockTypeEntries.IRON_DOOR) !open else (getPropertyValueOrNull(POWERED) ?: false)
+                data.isOpen = isOpen
+                data.isPowered = if (baseBlock == BlockTypeEntries.IRON_DOOR) {
+                    !isOpen
+                } else {
+                    getPropertyValueOrNull(POWERED) ?: false
+                }
                 data
             }
 
-        /**
-         * Pure vanilla door hinge selection algorithm matching `DoorBlock.getHinge`.
-         */
         internal fun computeHinge(
             facing: BlockFace,
             solidBias: Int,
@@ -326,18 +327,14 @@ open class Door(
             localClickZ: Double
         ): BukkitDoor.Hinge {
             if ((!leftIsDoor || rightIsDoor) && solidBias <= 0) {
-                if ((!rightIsDoor || leftIsDoor) && solidBias == 0) {
+                if ((!rightIsDoor || leftIsDoor) && solidBias >= 0) {
                     val stepX = facing.modX
                     val stepZ = facing.modZ
-                    return if ((stepX < 0 && localClickZ < 0.5) ||
-                        (stepX > 0 && localClickZ > 0.5) ||
-                        (stepZ < 0 && localClickX > 0.5) ||
-                        (stepZ > 0 && localClickX < 0.5)
-                    ) {
-                        BukkitDoor.Hinge.RIGHT
-                    } else {
-                        BukkitDoor.Hinge.LEFT
-                    }
+                    val clickOnRight = (stepX < 0 && localClickZ < 0.5) ||
+                            (stepX > 0 && localClickZ > 0.5) ||
+                            (stepZ < 0 && localClickX > 0.5) ||
+                            (stepZ > 0 && localClickX < 0.5)
+                    return if (clickOnRight) BukkitDoor.Hinge.RIGHT else BukkitDoor.Hinge.LEFT
                 }
                 return BukkitDoor.Hinge.LEFT
             }

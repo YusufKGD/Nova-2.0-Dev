@@ -1,6 +1,8 @@
 package xyz.xenondevs.nova.world.block.logic
 
 import it.unimi.dsi.fastutil.ints.IntArrayList
+import net.minecraft.core.particles.BlockParticleOption
+import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.registries.Registries
 import net.minecraft.tags.TagNetworkSerialization
@@ -14,34 +16,36 @@ import xyz.xenondevs.nova.network.event.PacketHandler
 import xyz.xenondevs.nova.network.event.PacketListener
 import xyz.xenondevs.nova.network.event.clientbound.ClientboundAddEntityPacketEvent
 import xyz.xenondevs.nova.network.event.clientbound.ClientboundLevelEventPacketEvent
+import xyz.xenondevs.nova.network.event.clientbound.ClientboundLevelParticlesPacketEvent
 import xyz.xenondevs.nova.network.event.clientbound.ClientboundUpdateTagsPacketEvent
 import xyz.xenondevs.nova.network.event.registerPacketListener
 import xyz.xenondevs.nova.resources.ResourceGeneration
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
 import xyz.xenondevs.nova.util.REGISTRY_ACCESS
 import xyz.xenondevs.nova.world.block.NovaBlock
+import xyz.xenondevs.nova.world.block.logic.particle.BlockParticles
 import xyz.xenondevs.nova.world.block.state.model.BackingStateBlockModelProvider
 import java.util.IdentityHashMap
 
 internal object PacketBlocks : PacketListener {
-    
+
     private val clientSideBlockStateBitWidth: Int by lazy {
         val clientSideBlockStateCount = Block.BLOCK_STATE_REGISTRY.count {
             BuiltInRegistries.BLOCK.getKey(it.block).namespace == "minecraft"
         }
         Mth.ceillog2(clientSideBlockStateCount)
     }
-    
+
     private val maskedBlockStates: Map<BlockState, BlockState>
-        by ResourceLookups.blockModelLookup.map { lookup ->
-            val map = IdentityHashMap<BlockState, BlockState>()
-            for (value in lookup.values) {
-                if (value is BackingStateBlockModelProvider)
-                    map[value.info.vanillaBlockState] = value.info.maskedBlockState
+            by ResourceLookups.blockModelLookup.map { lookup ->
+                val map = IdentityHashMap<BlockState, BlockState>()
+                for (value in lookup.values) {
+                    if (value is BackingStateBlockModelProvider)
+                        map[value.info.vanillaBlockState] = value.info.maskedBlockState
+                }
+                map
             }
-            map
-        }
-    
+
     @InternalInit(
         stage = PRE_WORLD,
         runAfter = [ResourceGeneration.PreWorld::class]
@@ -49,7 +53,7 @@ internal object PacketBlocks : PacketListener {
     private fun init() {
         registerPacketListener()
     }
-    
+
     @JvmStatic
     fun getClientSideState(state: BlockState): BlockState {
         val block = state.block
@@ -59,48 +63,66 @@ internal object PacketBlocks : PacketListener {
             maskedBlockStates[state] ?: state
         }
     }
-    
+
     @JvmStatic
     fun getClientSideStateId(state: BlockState): Int {
         return Block.BLOCK_STATE_REGISTRY.tToId.getInt(getClientSideState(state))
     }
-    
+
     @JvmStatic
     fun getClientSideBlockStateBits(): Int {
         return clientSideBlockStateBitWidth
     }
-    
+
     @JvmStatic
     fun getClientSideBlock(block: Block): Block {
         return if (block is NovaBlock) block.clientsideBlock else block
     }
-    
+
     @PacketHandler(priority = EventPriority.HIGHEST)
     private fun handleLevelEvent(event: ClientboundLevelEventPacketEvent) {
         if (event.type != 2001)
             return
-        
+
         val state = Block.BLOCK_STATE_REGISTRY.byId(event.data)
             ?: return
         event.data = getClientSideStateId(state)
     }
-    
+
+    @PacketHandler(priority = EventPriority.HIGHEST)
+    private fun handleLevelParticles(event: ClientboundLevelParticlesPacketEvent) {
+        val particle = event.particle as? BlockParticleOption ?: return
+        if (particle.type != ParticleTypes.BLOCK && particle.type != ParticleTypes.BLOCK_CRUMBLE)
+            return
+
+        val state = particle.state
+        if (!BlockParticles.needsServerSideParticles(state))
+            return
+
+        val replacement = BlockParticles.resolveBreakParticle(state)
+        if (replacement != null) {
+            event.particle = replacement
+        } else {
+            event.isCancelled = true
+        }
+    }
+
     @PacketHandler(priority = EventPriority.HIGHEST)
     private fun handleAddEntity(event: ClientboundAddEntityPacketEvent) {
         if (event.type != EntityTypes.FALLING_BLOCK)
             return
-        
+
         val state = Block.BLOCK_STATE_REGISTRY.byId(event.data)
             ?: return
         event.data = getClientSideStateId(state)
     }
-    
+
     @PacketHandler(priority = EventPriority.HIGHEST)
     private fun handleBlockTags(event: ClientboundUpdateTagsPacketEvent) {
         event.tags = event.tags.mapValues { [key, payload] ->
             if (key != Registries.BLOCK)
                 return@mapValues payload
-            
+
             val registry = REGISTRY_ACCESS.lookupOrThrow(Registries.BLOCK)
             val tags = payload.resolve(registry).tags()
             val serialized = tags.entries.associate { [tagKey, tagValues] ->
@@ -112,9 +134,9 @@ internal object PacketBlocks : PacketListener {
                     }
                 }
             }
-            
+
             TagNetworkSerialization.NetworkPayload(serialized)
         }
     }
-    
+
 }

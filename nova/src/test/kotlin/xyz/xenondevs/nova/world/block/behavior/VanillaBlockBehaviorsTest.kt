@@ -2,7 +2,6 @@ package xyz.xenondevs.nova.world.block.behavior
 
 import org.bukkit.Axis
 import org.bukkit.DyeColor
-import org.bukkit.Fluid
 import org.bukkit.TreeType
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Bisected
@@ -582,10 +581,22 @@ class VanillaBlockBehaviorsTest {
         assertEquals(BlockFace.NORTH, HangingSign.rotateCCW(BlockFace.EAST))
 
         // Layouts match vanilla standing/wall/hanging coordinates
-        assertEquals(SignTextLayout.VANILLA_SIGN.primaryLayout, SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.FLOOR))
-        assertEquals(SignTextLayout.VANILLA_SIGN.wallLayout, SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL))
-        assertEquals(SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout, SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.CEILING))
-        assertEquals(SignTextLayout.VANILLA_HANGING_SIGN.wallLayout, SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL))
+        assertEquals(
+            SignTextLayout.VANILLA_SIGN.primaryLayout,
+            SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.FLOOR)
+        )
+        assertEquals(
+            SignTextLayout.VANILLA_SIGN.wallLayout,
+            SignTextLayout.VANILLA_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL)
+        )
+        assertEquals(
+            SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout,
+            SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.CEILING)
+        )
+        assertEquals(
+            SignTextLayout.VANILLA_HANGING_SIGN.wallLayout,
+            SignTextLayout.VANILLA_HANGING_SIGN.forAttachFace(FaceAttachable.AttachedFace.WALL)
+        )
         assertTrue(SignTextLayout.VANILLA_SIGN.primaryLayout.frontOffset > 0.0)
         assertTrue(SignTextLayout.VANILLA_SIGN.primaryLayout.backOffset < 0.0)
         assertTrue(SignTextLayout.VANILLA_HANGING_SIGN.primaryLayout.frontOffset > 0.0)
@@ -593,7 +604,10 @@ class VanillaBlockBehaviorsTest {
 
         // SignTileEntity component formatting (4 lines joined)
         val comp = SignTileEntity.buildSideComponent(listOf("Hello", "World"), DyeColor.RED)
-        assertEquals("Hello\nWorld\n\n", net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(comp))
+        assertEquals(
+            "Hello\nWorld\n\n",
+            net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(comp)
+        )
         assertNotNull(comp.color())
     }
 

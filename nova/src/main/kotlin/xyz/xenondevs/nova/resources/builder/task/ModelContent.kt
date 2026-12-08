@@ -42,7 +42,14 @@ class ModelContent(private val builder: ResourcePackBuilder) : PackBuildData, It
      * Sets the custom [model] under the given [path], replacing any existing model under that [path].
      */
     operator fun set(path: ResourcePath<ResourceType.Model>, model: Model) {
-        customModelsByPath[path] = model
+        val previous = customModelsByPath.put(path, model)
+        if (previous != null && previous != model) {
+            customModelsByModel[previous]?.let { paths ->
+                paths -= path
+                if (paths.isEmpty())
+                    customModelsByModel -= previous
+            }
+        }
         customModelsByModel.getOrPut(model, ::HashSet) += path
     }
     
@@ -124,6 +131,12 @@ class ModelContent(private val builder: ResourcePackBuilder) : PackBuildData, It
             parentPath = get(parentPath)?.parent
         }
     }
+    
+    /**
+     * Returns whether the model under [path] has been marked as used via [rememberUsage].
+     */
+    internal fun isUsed(path: ResourcePath<ResourceType.Model>): Boolean =
+        path in rememberedUsages
     
     /**
      * Returns an iterator over the custom models.

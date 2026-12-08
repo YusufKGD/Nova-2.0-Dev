@@ -3,7 +3,6 @@ package xyz.xenondevs.nova.util
 import io.papermc.paper.math.BlockPosition
 import net.minecraft.core.Holder
 import net.minecraft.core.component.DataComponents
-import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.Packet
 import net.minecraft.network.protocol.game.ClientboundBlockDestructionPacket
 import net.minecraft.network.protocol.game.ClientboundLevelEventPacket
@@ -19,7 +18,6 @@ import net.minecraft.world.item.context.BlockPlaceContext
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.item.crafting.AbstractCookingRecipe
 import net.minecraft.world.level.block.DoorBlock
-import net.minecraft.world.level.block.RenderShape
 import net.minecraft.world.level.block.TallFlowerBlock
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity
 import net.minecraft.world.level.storage.TagValueInput
@@ -62,9 +60,8 @@ import xyz.xenondevs.nova.context.intention.ImplicitIntentions
 import xyz.xenondevs.nova.integration.customitems.CustomItemServiceManager
 import xyz.xenondevs.nova.util.item.playPlaceSoundEffect
 import xyz.xenondevs.nova.util.item.takeUnlessEmpty
-import xyz.xenondevs.nova.util.particle.block
-import xyz.xenondevs.nova.util.particle.particle
 import xyz.xenondevs.nova.world.block.NovaBlockState
+import xyz.xenondevs.nova.world.block.logic.particle.BlockParticles
 import xyz.xenondevs.nova.world.block.logic.sound.SoundEngine
 import xyz.xenondevs.nova.world.block.novaBlock
 import xyz.xenondevs.nova.world.block.sound.SoundGroup
@@ -173,7 +170,7 @@ fun Block.spawnExpOrb(exp: Int, location: Location = this.location.add(.5, .5, .
         ExperienceOrb.award(location.world!!.serverLevel, Vec3(location.x, location.y, location.z), event.expToDrop)
         return event.expToDrop
     }
-    
+
     return 0
 }
 
@@ -231,7 +228,7 @@ fun Block.broadcastBreakEvent() {
 }
 
 object BlockUtils {
-    
+
     /**
      * Places a block using the given [Context].
      *
@@ -247,10 +244,10 @@ object BlockUtils {
             val flags = ctx[BlockPlace.BLOCK_UPDATE_FLAGS]
             val level = block.world.serverLevel
             level.setBlock(block.nmsPos, state.nmsBlockState, flags.value)
-            
+
             if (ctx[BlockPlace.BLOCK_PLACE_EFFECTS])
                 block.novaSoundGroup.playPlaceSound(block)
-            
+
             return@exec true
         } else {
             // TODO: place block by block state
@@ -259,13 +256,13 @@ object BlockUtils {
             val placeEffects = ctx[BlockPlace.BLOCK_PLACE_EFFECTS]
             if (itemStack != null && CustomItemServiceManager.placeBlock(itemStack, block.location, placeEffects))
                 return@exec true
-            
+
             if (itemStack != null && itemStack.itemType.hasBlockType()) {
                 val fakePlayer = EntityUtils.createFakePlayer(
                     ctx[BlockPlace.SOURCE_LOCATION] ?: block.location,
                     insecureRandomUuid(), ""
                 )
-                
+
                 return@exec placeVanillaBlock(
                     block,
                     ctx[BlockPlace.CLICKED_BLOCK_FACE] ?: BlockFace.UP,
@@ -275,11 +272,11 @@ object BlockUtils {
                 )
             }
         }
-        
+
         return@exec false
     }
-    
-    
+
+
     /**
      * Places the [itemStack] at the position of this Block
      *
@@ -288,31 +285,41 @@ object BlockUtils {
      * @param placeEffects If the place effects should be played
      * @return If the item could be placed
      */
-    internal fun placeVanillaBlock(block: Block, clickedFace: BlockFace, player: ServerPlayer, itemStack: ItemStack, placeEffects: Boolean): Boolean {
+    internal fun placeVanillaBlock(
+        block: Block,
+        clickedFace: BlockFace,
+        player: ServerPlayer,
+        itemStack: ItemStack,
+        placeEffects: Boolean
+    ): Boolean {
         val nmsStack = itemStack.unwrap().copy()
         val blockItem = nmsStack.item as BlockItem
-        val result = blockItem.place(BlockPlaceContext(UseOnContext(
-            block.world.serverLevel,
-            player,
-            InteractionHand.MAIN_HAND,
-            nmsStack,
-            BlockHitResult(
-                Vec3(block.x.toDouble(), block.y.toDouble(), block.z.toDouble()),
-                clickedFace.nmsDirection,
-                block.nmsPos,
-                false
+        val result = blockItem.place(
+            BlockPlaceContext(
+                UseOnContext(
+                    block.world.serverLevel,
+                    player,
+                    InteractionHand.MAIN_HAND,
+                    nmsStack,
+                    BlockHitResult(
+                        Vec3(block.x.toDouble(), block.y.toDouble(), block.z.toDouble()),
+                        clickedFace.nmsDirection,
+                        block.nmsPos,
+                        false
+                    )
+                )
             )
-        )))
-        
+        )
+
         if (result.consumesAction()) {
             setBlockEntityDataFromItemStack(block, itemStack)
             if (placeEffects) itemStack.type.playPlaceSoundEffect(block.location)
             return true
         }
-        
+
         return false
     }
-    
+
     /**
      * Loads the "BlockEntityTag" to this BlockEntity if the tag is present on the [ItemStack]
      * and this [Block] is a BlockEntity.
@@ -323,11 +330,12 @@ object BlockUtils {
     private fun setBlockEntityDataFromItemStack(block: Block, itemStack: ItemStack) {
         val tileEntityTag = itemStack.unwrap().get(DataComponents.BLOCK_ENTITY_DATA)?.copyTagWithBlockEntityId()
             ?: return
-        
-        val input = TagValueInput.create(ProblemReporter.DISCARDING, block.world.serverLevel.registryAccess(), tileEntityTag)
+
+        val input =
+            TagValueInput.create(ProblemReporter.DISCARDING, block.world.serverLevel.registryAccess(), tileEntityTag)
         block.world.serverLevel.getBlockEntity(block.nmsPos)?.loadWithComponents(input)
     }
-    
+
     /**
      * Breaks this block naturally using the given [ctx].
      *
@@ -341,7 +349,7 @@ object BlockUtils {
     fun breakBlockNaturally(ctx: Context<BlockBreak>) {
         val block = ctx[BlockBreak.BLOCK]
         val items = breakBlockInternal(ctx, sendEffectsToBreaker = true)
-        
+
         val player = ctx[BlockBreak.SOURCE_ENTITY] as? Player
         val itemEntities = EntityUtils.createBlockDropItemEntities(block, items)
         if (player != null) {
@@ -350,7 +358,7 @@ object BlockUtils {
             itemEntities.forEach(block.world.serverLevel::addFreshEntity)
         }
     }
-    
+
     /**
      * Breaks this block using the given [ctx] and returns the drops.
      *
@@ -364,7 +372,7 @@ object BlockUtils {
     fun breakBlock(ctx: Context<BlockBreak>): List<ItemStack> {
         return breakBlockInternal(ctx, true)
     }
-    
+
     internal fun breakBlockInternal(ctx: Context<BlockBreak>, sendEffectsToBreaker: Boolean): List<ItemStack> {
         val block = ctx[BlockBreak.BLOCK]
         if (CustomItemServiceManager.getId(block) != null) {
@@ -374,18 +382,18 @@ object BlockUtils {
             CustomItemServiceManager.removeBlock(block, ctx[BlockBreak.BLOCK_BREAK_EFFECTS])
             return drops
         }
-        
+
         return ScopedValue.where(ImplicitIntentions.BLOCK_BREAK, ctx).exec {
             val blockState = ctx[BlockBreak.BLOCK_STATE]
             if (blockState is NovaBlockState) {
                 val novaBlock = blockState.novaBlock
                 val level = block.world.serverLevel
                 val pos = block.nmsPos
-                
+
                 val storageDrops = if (ctx[BlockBreak.BLOCK_STORAGE_DROPS])
                     ctx[BlockBreak.TILE_ENTITY_NOVA]?.getStorageDrops(ctx) ?: emptyList()
                 else emptyList()
-                
+
                 if (ctx[BlockBreak.BLOCK_BREAK_EFFECTS]) {
                     playBreakEffects(
                         blockState,
@@ -393,7 +401,7 @@ object BlockUtils {
                         if (sendEffectsToBreaker) null else ctx[BlockBreak.SOURCE_ENTITY] as? Player
                     )
                 }
-                
+
                 level.setBlock(
                     pos,
                     level.getFluidState(pos).createLegacyBlock(),
@@ -412,12 +420,12 @@ object BlockUtils {
             }
         }
     }
-    
+
     internal fun playBreakEffects(state: NovaBlockState, block: Block, excludedPlayer: Player?) {
         val level = block.world.serverLevel
         val dimension = level.dimension()
         val nmsPos = block.nmsPos
-        
+
         fun broadcast(packet: Packet<*>, excludedPlayer: Player? = null) {
             MINECRAFT_SERVER.playerList.broadcast(
                 excludedPlayer?.serverPlayer,
@@ -427,7 +435,7 @@ object BlockUtils {
                 packet
             )
         }
-        
+
         fun broadcastBreakSound(soundGroup: SoundGroup) {
             val soundPacket = ClientboundSoundPacket(
                 Holder.direct(soundGroup.nmsSoundType.breakSound),
@@ -439,34 +447,32 @@ object BlockUtils {
                 soundGroup.breakPitch,
                 Random.nextLong()
             )
-            
+
             broadcast(soundPacket)
         }
-        
+
         fun broadcastCustomBreakParticles(includeExcludedPlayer: Boolean) {
-            val breakParticlesBlock = state.novaBlock.breakParticles
-                ?: return
-            val breakParticles = particle(ParticleTypes.BLOCK, block.location.add(0.5, 0.5, 0.5)) {
-                block(breakParticlesBlock)
-                offset(0.3, 0.3, 0.3)
-                amount(70)
-            }
-            broadcast(breakParticles, if (includeExcludedPlayer) null else excludedPlayer)
+            BlockParticles.broadcastBreakParticles(
+                block.world.serverLevel,
+                nmsPos,
+                state.nmsBlockState,
+                if (includeExcludedPlayer) null else excludedPlayer
+            )
         }
-        
+
         val soundGroup = SoundGroup.from(state.nmsBlockState.soundType)
         val modelProvider = state.novaBlock.modelProviders.get()[state.nmsBlockState]
             ?: return
         val clientsideBlockState = modelProvider.clientsideBlockState
-        val hasNoBreakParticles = clientsideBlockState.renderShape == RenderShape.INVISIBLE || !clientsideBlockState.shouldSpawnTerrainParticles()
+        val hasNoBreakParticles = BlockParticles.hasInvisibleClientParticles(clientsideBlockState)
         if (modelProvider is BackingStateBlockModelProvider || modelProvider is ModelLessBlockModelProvider) {
             // use the level event packet for blocks that use block states (sound & particles)
             val levelEventPacket = ClientboundLevelEventPacket(2001, nmsPos, state.nmsBlockState.id, false)
             broadcast(levelEventPacket, excludedPlayer)
-            
+
             if (SoundEngine.overridesSound(clientsideBlockState.soundType.breakSound))
                 broadcastBreakSound(soundGroup)
-            
+
             // if no break particles were displayed with the level event packet, send custom ones
             if (modelProvider is ModelLessBlockModelProvider && hasNoBreakParticles)
                 broadcastCustomBreakParticles(true)
@@ -476,7 +482,7 @@ object BlockUtils {
             broadcastCustomBreakParticles(hasNoBreakParticles)
         }
     }
-    
+
     internal fun breakVanillaBlock(
         block: Block,
         player: ServerPlayer,
@@ -489,10 +495,10 @@ object BlockUtils {
         val nmsPos = block.nmsPos
         val state = block.nmsBlockState
         val block = state.block
-        
+
         if (state.isAir)
             return emptyList()
-        
+
         return level.captureDrops {
             // calls game and level events (includes break effects), angers piglins, ignites unstable tnt, etc.
             val willDestroy = { block.playerWillDestroy(level, nmsPos, state, player); Unit }
@@ -503,19 +509,19 @@ object BlockUtils {
             } else {
                 preventPacketBroadcast(willDestroy)
             }
-            
+
             val blockEntity = level.getBlockEntity(nmsPos)
             val removed = level.removeBlock(nmsPos, false)
             if (removed) {
                 block.destroy(level, nmsPos, state)
-                
+
                 if (!player.isCreative) {
                     block.playerDestroy(level, player, nmsPos, state, blockEntity, tool.unwrap().copy(), drops, false)
                 }
             }
         }.map { it.item.asBukkitMirror() }
     }
-    
+
     /**
      * Gets a list of [ItemStacks][ItemStack] containing the drops of this [Block] for the specified [ctx].
      */
@@ -523,11 +529,11 @@ object BlockUtils {
         val pos = ctx[BlockBreak.BLOCK]
         val state = ctx[BlockBreak.BLOCK_STATE]
         val tool = ctx[BlockBreak.TOOL_ITEM_STACK]
-        
+
         // fixme: custom item services ignore block & storage drops params
         if (CustomItemServiceManager.getBlockType(pos) != null)
             return CustomItemServiceManager.getDrops(pos, tool) ?: emptyList()
-        
+
         if (state is NovaBlockState) {
             return buildList {
                 addAll(state.novaBlock.getDrops(pos, state, ctx))
@@ -535,28 +541,28 @@ object BlockUtils {
                     ctx[BlockBreak.TILE_ENTITY_NOVA]?.let { addAll(it.getStorageDrops(ctx)) }
             }
         }
-        
+
         val drops = ArrayList<ItemStack>()
         if (ctx[BlockBreak.BLOCK_STORAGE_DROPS]) {
             // note: storage drops in nms are implemented via BlockEntity#preRemoveSideEffects
             when (state) {
                 is Chest ->
                     drops += state.blockInventory.contents.asSequence().filterNotNull().map(ItemStack::clone)
-                
+
                 is Container if state !is ShulkerBox ->
                     drops += state.inventory.contents.asSequence().filterNotNull().map(ItemStack::clone)
-                
+
                 is Lectern ->
                     drops += state.inventory.contents.asSequence().filterNotNull().map(ItemStack::clone)
-                
+
                 is Jukebox ->
                     state.record.takeUnlessEmpty()?.clone()?.also(drops::add)
-                
+
                 is Campfire ->
                     repeat(4) { state.getItem(it)?.clone()?.also(drops::add) }
             }
         }
-        
+
         if (ctx[BlockBreak.BLOCK_DROPS]) {
             val mainPos = pos.getMainHalf()
             val builder = LootParams.Builder(mainPos.world.serverLevel)
@@ -566,10 +572,10 @@ object BlockUtils {
                 .withOptionalParameter(LootContextParams.BLOCK_ENTITY, mainPos.nmsBlockEntity);
             drops += mainPos.nmsBlockState.getDrops(builder).map { it.asBukkitMirror() }
         }
-        
+
         return drops.filterNot { it.isEmpty }
     }
-    
+
     private fun Block.getMainHalf(): Block {
         val data = blockData
         val nmsBlock = nmsBlockState.block
@@ -585,10 +591,10 @@ object BlockUtils {
         } else if (data is PistonHead) {
             return location.advance(data.facing.oppositeFace).block
         }
-        
+
         return this
     }
-    
+
     /**
      * Gets the experience that would be dropped if the block were to be broken with [ctx].
      */
@@ -597,47 +603,47 @@ object BlockUtils {
         val state = ctx[BlockBreak.BLOCK_STATE]
         if (state is NovaBlockState)
             return state.novaBlock.getExp(pos, state, ctx)
-        
+
         val serverLevel = pos.world.serverLevel
         val mojangPos = pos.nmsPos
-        
+
         val toolItemStack = ctx[BlockBreak.TOOL_ITEM_STACK].unwrap().copy()
         var exp = getVanillaBlockExp(serverLevel, mojangPos, toolItemStack)
-        
+
         // the furnace is the only block entity that can drop exp (I think)
         val furnace = serverLevel.getBlockEntity(mojangPos) as? AbstractFurnaceBlockEntity
         if (furnace != null) {
             exp += getVanillaFurnaceExp(furnace)
         }
-        
+
         return exp
     }
-    
+
     internal fun getVanillaBlockExp(level: ServerLevel, pos: MojangBlockPos, tool: MojangStack): Int {
         val blockState = level.getBlockState(pos)
         val block = blockState.block
         return block.getExpDrop(blockState, level, pos, tool, true)
     }
-    
+
     internal fun getVanillaFurnaceExp(furnace: AbstractFurnaceBlockEntity): Int {
         return furnace.recipesUsed.reference2IntEntrySet().sumOf { entry ->
             val recipeHolder = MINECRAFT_SERVER.recipeManager.byKey(entry.key).orElse(null)
             val recipe = recipeHolder?.value as? AbstractCookingRecipe
-            
+
             val amount = entry.intValue
             val expPerRecipe = recipe?.experience()?.toDouble() ?: 0.0
-            
+
             // Minecraft's logic to calculate the furnace exp
             var exp = floor(amount * expPerRecipe).toInt()
             val f = (amount * expPerRecipe) % 1
             if (f != 0.0 && Math.random() < f) {
                 exp++
             }
-            
+
             return@sumOf exp
         }
     }
-    
+
     /**
      * Checks if a block is blocked by the hitbox of an entity.
      */
@@ -645,12 +651,12 @@ object BlockUtils {
         val context = entity?.let { CollisionContext.of(entity.nmsEntity) } ?: CollisionContext.empty()
         return block.world.serverLevel.isUnobstructed(blockData.nmsBlockState, block.nmsPos, context)
     }
-    
+
     internal fun broadcastBlockUpdate(block: Block) {
         val level = block.world.serverLevel
         val nmsPos = block.nmsPos
         val nmsState = block.nmsBlockState
         level.notifyAndUpdatePhysics(nmsPos, level.getChunkAt(nmsPos), nmsState, nmsState, nmsState, 3, 512)
     }
-    
+
 }

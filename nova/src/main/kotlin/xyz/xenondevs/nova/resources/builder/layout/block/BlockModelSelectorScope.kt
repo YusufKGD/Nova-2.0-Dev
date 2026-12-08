@@ -113,6 +113,15 @@ class BlockModelSelectorScope internal constructor(
 
     // TODO: utility methods to generate cube models from textures
 
+    /**
+     * Creates an empty model with no elements.
+     *
+     * Useful for invisible filler parts of single-model-origin [xyz.xenondevs.nova.world.block.behavior.MultiBlock]
+     * entity-backed structures so filler blocks spawn zero display entities while still delegating
+     * block-breaking overlays to the origin model.
+     */
+    fun emptyModel(): ModelBuilder = ModelBuilder(Model(elements = emptyList()))
+
     fun createCubeModel(all: String): ModelBuilder =
         createCubeModel(ResourcePath.of(ResourceType.Texture, all, id.key().namespace()))
 

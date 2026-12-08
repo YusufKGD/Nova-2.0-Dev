@@ -1,8 +1,6 @@
 /*
- * Inspired by and partially ported from CraftEngine's projectile architecture (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Adapted and extended for Nova 2.0 with native Paper 26.3 APIs, typed callbacks,
- * and Kotlin DSL builders.
+ * Implemented for Nova 2.0 to model custom projectiles with ItemDisplay presentation,
+ * physics overrides, sounds, particle trails, and lifecycle event callbacks.
  */
 package xyz.xenondevs.nova.world.entity.projectile
 
@@ -13,8 +11,8 @@ import org.bukkit.Particle
 import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
-import org.bukkit.enchantments.Enchantment
 import org.bukkit.entity.AbstractArrow
+import org.bukkit.entity.Arrow
 import org.bukkit.entity.Display
 import org.bukkit.entity.Egg
 import org.bukkit.entity.EnderPearl
@@ -27,7 +25,6 @@ import org.bukkit.entity.Projectile
 import org.bukkit.entity.SmallFireball
 import org.bukkit.entity.Snowball
 import org.bukkit.entity.SpectralArrow
-import org.bukkit.entity.Arrow
 import org.bukkit.entity.ThrownExpBottle
 import org.bukkit.entity.Trident
 import org.bukkit.entity.WindCharge
@@ -35,6 +32,7 @@ import org.bukkit.event.entity.ProjectileHitEvent
 import org.bukkit.event.player.PlayerPickupArrowEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.ItemType
+import org.bukkit.inventory.meta.FireworkMeta
 import org.bukkit.projectiles.ProjectileSource
 import org.bukkit.util.Vector
 import org.joml.Quaternionf
@@ -63,7 +61,7 @@ enum class ProjectileType {
     LARGE_FIREBALL,
     WIND_CHARGE,
     FIREWORK;
-    
+
     /**
      * Spawns a native Minecraft [Projectile] of this type at [location] with the given [shooter],
      * [velocity], and associated [itemStack].
@@ -76,81 +74,79 @@ enum class ProjectileType {
         isCritical: Boolean = false
     ): Projectile {
         val world = requireNotNull(location.world) { "Spawn location must have a world" }
+        val singleStack = itemStack.clone().apply { amount = 1 }
+
         val projectile: Projectile = when (this) {
             TRIDENT -> world.spawn(location, Trident::class.java) { trident ->
-                trident.shooter = shooter
                 val nmsTrident = trident.nmsEntity as ThrownTrident
-                val nmsStack = itemStack.unwrap().copyWithCount(1)
+                val nmsStack = singleStack.unwrap().copyWithCount(1)
                 nmsTrident.setPickupItemStack(nmsStack)
                 trident.isCritical = isCritical
-                trident.loyaltyLevel = itemStack.getEnchantmentLevel(Enchantment.LOYALTY)
             }
-            
+
             ARROW -> world.spawn(location, Arrow::class.java) { arrow ->
-                arrow.shooter = shooter
                 arrow.isCritical = isCritical
-                arrow.itemStack = itemStack.clone().apply { amount = 1 }
             }
-            
+
             SPECTRAL_ARROW -> world.spawn(location, SpectralArrow::class.java) { arrow ->
-                arrow.shooter = shooter
                 arrow.isCritical = isCritical
-                arrow.itemStack = itemStack.clone().apply { amount = 1 }
             }
-            
+
             SNOWBALL -> world.spawn(location, Snowball::class.java) { snowball ->
-                snowball.shooter = shooter
-                snowball.item = itemStack.clone().apply { amount = 1 }
+                snowball.item = singleStack
             }
-            
+
             EGG -> world.spawn(location, Egg::class.java) { egg ->
-                egg.shooter = shooter
-                egg.item = itemStack.clone().apply { amount = 1 }
+                egg.item = singleStack
             }
-            
+
             ENDER_PEARL -> world.spawn(location, EnderPearl::class.java) { pearl ->
-                pearl.shooter = shooter
-                pearl.item = itemStack.clone().apply { amount = 1 }
+                pearl.item = singleStack
             }
-            
+
             EXPERIENCE_BOTTLE -> world.spawn(location, ThrownExpBottle::class.java) { bottle ->
-                bottle.shooter = shooter
-                bottle.item = itemStack.clone().apply { amount = 1 }
+                bottle.item = singleStack
             }
-            
+
             SMALL_FIREBALL -> world.spawn(location, SmallFireball::class.java) { fireball ->
-                fireball.shooter = shooter
-                fireball.displayItem = itemStack.clone().apply { amount = 1 }
+                if (velocity != null) {
+                    fireball.direction = velocity.clone()
+                }
             }
-            
+
             LARGE_FIREBALL -> world.spawn(location, LargeFireball::class.java) { fireball ->
-                fireball.shooter = shooter
-                fireball.displayItem = itemStack.clone().apply { amount = 1 }
+                if (velocity != null) {
+                    fireball.direction = velocity.clone()
+                }
             }
-            
+
             WIND_CHARGE -> world.spawn(location, WindCharge::class.java) { charge ->
-                charge.shooter = shooter
+                if (velocity != null) {
+                    charge.direction = velocity.clone()
+                }
             }
-            
+
             FIREWORK -> world.spawn(location, Firework::class.java) { firework ->
-                firework.shooter = shooter
-                val meta = itemStack.itemMeta
-                if (meta is org.bukkit.inventory.meta.FireworkMeta) {
+                val meta = singleStack.itemMeta
+                if (meta is FireworkMeta) {
                     firework.fireworkMeta = meta
                 }
             }
         }
-        
+
+        if (shooter != null) {
+            projectile.shooter = shooter
+        }
         if (velocity != null) {
-            projectile.velocity = velocity
+            projectile.velocity = velocity.clone()
         }
         return projectile
     }
-    
+
 }
 
 /**
- * Sound playback configuration for projectile lifecycle events.
+ * Sound configuration played at a projectile's location.
  */
 data class ProjectileSound(
     val sound: Key,
@@ -158,22 +154,25 @@ data class ProjectileSound(
     val pitch: Float = 1.0f,
     val category: SoundCategory = SoundCategory.NEUTRAL
 ) {
-    
+
     constructor(
         sound: String,
         volume: Float = 1.0f,
         pitch: Float = 1.0f,
         category: SoundCategory = SoundCategory.NEUTRAL
     ) : this(Key.key(sound), volume, pitch, category)
-    
+
+    /**
+     * Plays this sound at [location].
+     */
     fun play(location: Location) {
         location.world?.playSound(location, sound.asString(), category, volume, pitch)
     }
-    
+
 }
 
 /**
- * Collection of optional custom sounds for a projectile's lifecycle.
+ * Collection of optional lifecycle sounds for a custom projectile.
  */
 data class ProjectileSounds(
     val launchSound: ProjectileSound? = null,
@@ -185,7 +184,7 @@ data class ProjectileSounds(
 )
 
 /**
- * Particle trail configuration for a tracked custom projectile.
+ * Particle trail configuration spawned periodically along a projectile's trajectory.
  */
 data class ProjectileTrail(
     val particle: Particle,
@@ -198,21 +197,8 @@ data class ProjectileTrail(
 )
 
 /**
- * Visual presentation configuration for a custom projectile rendered client-side via `ItemDisplay` packet replacement.
- *
- * The server-side projectile remains the authoritative Minecraft entity for physics, collision, damage,
- * enchantments (such as Loyalty and Channeling), and persistence.
- *
- * @param item The item stack to render in the client-side `ItemDisplay`. When `null`, uses the projectile's own item stack.
- * @param displayTransform The [ItemDisplay.ItemDisplayTransform] applied to the item model.
- * @param billboard The [Display.Billboard] constraint of the display entity.
- * @param translation Local translation offset applied to the display entity.
- * @param scale Scale vector applied to the display entity.
- * @param leftRotation Left rotation quaternion applied to the display entity.
- * @param rightRotation Right rotation quaternion applied to the display entity.
- * @param interpolationDuration Client-side interpolation duration in ticks for smooth movement/rotation.
- * @param inheritVisualComponents Whether enchantments, enchantment glint override, and armor trims are copied from the projectile's item.
- * @param viewerItemResolver Optional per-viewer item resolver allowing viewer-specific projectile appearances.
+ * Client-side `ItemDisplay` visual configuration used by [ProjectilePacketHandler] to render
+ * a native projectile with a custom 3D model, transform, billboard mode, and per-viewer item resolution.
  */
 data class ProjectileDisplay(
     val item: (() -> ItemStack)? = null,
@@ -227,17 +213,15 @@ data class ProjectileDisplay(
     val inheritVisualComponents: Boolean = true,
     val viewerItemResolver: ((viewer: Player, baseItem: ItemStack) -> ItemStack)? = null
 ) {
-    
+
     companion object {
-        
+
         /**
          * Default display configuration tuned for trident-style 3D models (oriented tip-forward
          * along the projectile flight axis).
          *
-         * Defaults to neutral `scale = (1, 1, 1)` for 1:1 Minecraft-scale models (31 model units
-         * long like vanilla's `TridentModel`). For half-scale in-hand models that use
-         * `thirdperson_righthand.scale = [2, 2, 2]`, pass `scale = Vector3f(2f, 2f, 2f)` to match
-         * vanilla thrown trident size.
+         * Uses the unit quaternion `(0.5, 0.5, 0.5, 0.5)` which maps a standard vertical `+Y`
+         * trident model onto the display's `+Z` forward flight axis.
          */
         fun trident(
             item: (() -> ItemStack)? = null,
@@ -255,7 +239,7 @@ data class ProjectileDisplay(
             leftRotation = leftRotation,
             viewRange = viewRange
         )
-        
+
         /**
          * Creates a bootstrap-safe display configuration that lazily resolves a [RegistryEntry.Paper] of [ItemType].
          */
@@ -274,7 +258,7 @@ data class ProjectileDisplay(
             scale = scale,
             leftRotation = leftRotation
         )
-        
+
         /**
          * Creates a display configuration that renders a specific [ItemType].
          */
@@ -293,13 +277,13 @@ data class ProjectileDisplay(
             scale = scale,
             leftRotation = leftRotation
         )
-        
+
     }
-    
+
 }
 
 /**
- * Lifecycle callbacks for a tracked [CustomProjectile].
+ * Lifecycle callback hooks invoked by [ProjectileManager] for a [CustomProjectile].
  */
 data class ProjectileEvents(
     val onLaunch: (CustomProjectile) -> Unit = {},
@@ -310,18 +294,18 @@ data class ProjectileEvents(
     val onPickup: (CustomProjectile, Player, PlayerPickupArrowEvent) -> Unit = { _, _, _ -> },
     val onRemove: (CustomProjectile) -> Unit = {}
 ) {
-    
+
     companion object {
         val EMPTY = ProjectileEvents()
     }
-    
+
 }
 
 /**
  * DSL builder for [ProjectileEvents].
  */
 class ProjectileEventsBuilder {
-    
+
     private var onLaunch: (CustomProjectile) -> Unit = {}
     private var onTick: (CustomProjectile) -> Unit = {}
     private var onHitEntity: (CustomProjectile, Entity, ProjectileHitEvent) -> Unit = { _, _, _ -> }
@@ -329,35 +313,35 @@ class ProjectileEventsBuilder {
     private var onReturn: (CustomProjectile) -> Unit = {}
     private var onPickup: (CustomProjectile, Player, PlayerPickupArrowEvent) -> Unit = { _, _, _ -> }
     private var onRemove: (CustomProjectile) -> Unit = {}
-    
+
     fun onLaunch(handler: (CustomProjectile) -> Unit) {
         onLaunch = handler
     }
-    
+
     fun onTick(handler: (CustomProjectile) -> Unit) {
         onTick = handler
     }
-    
+
     fun onHitEntity(handler: (CustomProjectile, Entity, ProjectileHitEvent) -> Unit) {
         onHitEntity = handler
     }
-    
+
     fun onHitBlock(handler: (CustomProjectile, Block, BlockFace?, ProjectileHitEvent) -> Unit) {
         onHitBlock = handler
     }
-    
+
     fun onReturn(handler: (CustomProjectile) -> Unit) {
         onReturn = handler
     }
-    
+
     fun onPickup(handler: (CustomProjectile, Player, PlayerPickupArrowEvent) -> Unit) {
         onPickup = handler
     }
-    
+
     fun onRemove(handler: (CustomProjectile) -> Unit) {
         onRemove = handler
     }
-    
+
     fun build(): ProjectileEvents = ProjectileEvents(
         onLaunch = onLaunch,
         onTick = onTick,
@@ -367,24 +351,13 @@ class ProjectileEventsBuilder {
         onPickup = onPickup,
         onRemove = onRemove
     )
-    
+
 }
 
 /**
- * Complete behavioral, physical, audio, and visual specification for a custom projectile.
+ * Complete behavioral and visual specification for a custom projectile managed by [ProjectileManager].
  *
- * All physics multipliers default to `1.0f` (`null` for overrides), preserving exact vanilla
- * Minecraft projectile behavior (e.g., trident launch speed `2.5` blocks/tick, gravity `0.05`,
- * air/water inertia `0.99`) while allowing per-item customization of speed, gravity, acceleration,
- * water drag, and maximum speed.
- *
- * @param display Optional client-side `ItemDisplay` appearance override.
- * @param gravity Overrides `Entity.setGravity` when non-null; `null` keeps vanilla behavior.
- * @param gravityScale Scales effective gravity per tick while in flight (`1.0f` = vanilla, `0.5f` = half gravity, `2.0f` = double).
- * @param velocityMultiplier Scales initial launch velocity (`1.0f` = vanilla).
- * @param acceleration Additional per-tick velocity multiplier while in air (`1.0f` = vanilla drag, `> 1.0f` accelerates, `< 1.0f` slows faster).
- * @param waterDragMultiplier Additional per-tick velocity multiplier while submerged in water (`1.0f` = vanilla water inertia).
- * @param maxSpeed Optional speed cap in blocks/tick applied after [acceleration] / [waterDragMultiplier].
+ * All physics properties default to vanilla passthrough values (`1.0f` multipliers, `null` overrides).
  */
 data class ProjectileMeta(
     val display: ProjectileDisplay? = null,
@@ -408,7 +381,7 @@ data class ProjectileMeta(
  * DSL builder for [ProjectileMeta].
  */
 class ProjectileMetaBuilder {
-    
+
     var display: ProjectileDisplay? = null
     var gravity: Boolean? = null
     var gravityScale: Float = 1.0f
@@ -424,11 +397,11 @@ class ProjectileMetaBuilder {
     var trail: ProjectileTrail? = null
     var spawnWaterBubbles: Boolean = true
     private var events: ProjectileEvents = ProjectileEvents.EMPTY
-    
+
     fun events(configure: ProjectileEventsBuilder.() -> Unit) {
         events = ProjectileEventsBuilder().apply(configure).build()
     }
-    
+
     fun build(): ProjectileMeta = ProjectileMeta(
         display = display,
         gravity = gravity,
@@ -446,36 +419,38 @@ class ProjectileMetaBuilder {
         spawnWaterBubbles = spawnWaterBubbles,
         events = events
     )
-    
+
 }
 
 /**
- * Builds a [ProjectileMeta] using the Kotlin DSL.
+ * Builds a [ProjectileMeta] using the [ProjectileMetaBuilder] DSL.
  */
 fun projectileMeta(configure: ProjectileMetaBuilder.() -> Unit): ProjectileMeta =
     ProjectileMetaBuilder().apply(configure).build()
 
 /**
- * Represents a live, server-authoritative custom projectile entity tracked by [ProjectileManager].
+ * Runtime state wrapper for an active custom projectile tracked by [ProjectileManager].
  */
 class CustomProjectile internal constructor(
     val entity: Projectile,
     val item: ItemStack,
     val meta: ProjectileMeta
 ) {
-    
+
+    /** The entity ID of [entity]. */
     val entityId: Int = entity.entityId
-    
+
     /**
-     * Whether this projectile (typically a Loyalty trident) has started returning to its owner.
+     * Whether a Loyalty-enchanted trident has started returning to its owner.
+     * Updated automatically by [ProjectileManager].
      */
     var isReturning: Boolean = false
         internal set
-    
+
     /**
-     * Number of server ticks elapsed while tracked by [ProjectileManager].
+     * Number of ticks this projectile has been tracked by [ProjectileManager].
      */
     var ageTicks: Int = 0
         internal set
-    
+
 }

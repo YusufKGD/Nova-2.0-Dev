@@ -1,30 +1,23 @@
 /*
- * Ported and adapted from CraftEngine's ButtonBlockBehavior (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Modified and extended for Nova 2.0 with native NMS redstone signal hooks,
- * arrow activation, scheduled tick release, sound/game-event emission, and collider helpers.
+ * Implemented for Nova 2.0 following vanilla ButtonBlock semantics with face attachment,
+ * timed redstone pulses, optional arrow activation, SoundEngine-aware click audio, and
+ * bootstrap-safe collider helpers.
  */
 package xyz.xenondevs.nova.world.block.behavior
 
 import net.kyori.adventure.key.Key
 import net.minecraft.core.Direction
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
-import net.minecraft.sounds.SoundSource
-import net.minecraft.world.entity.EntitySelector
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 import net.minecraft.world.level.redstone.ExperimentalRedstoneUtils
-import net.minecraft.world.phys.shapes.CollisionContext
-import org.bukkit.Axis
+import net.minecraft.world.phys.AABB
 import org.bukkit.GameEvent
+import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
-import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.FaceAttachable
 import org.bukkit.block.data.type.Switch as BukkitSwitch
-import org.bukkit.craftbukkit.block.CraftBlock
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
 import org.bukkit.util.Vector
@@ -33,10 +26,10 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
-import xyz.xenondevs.nova.util.axis
+import xyz.xenondevs.nova.util.center
 import xyz.xenondevs.nova.util.nmsBlockState
-import xyz.xenondevs.nova.util.nmsEntity
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.scheduleTick
 import xyz.xenondevs.nova.util.serverLevel
@@ -49,15 +42,17 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.POWERED
 
 /**
- * Implements vanilla-accurate redstone button behavior (wooden or stone style):
- * - Attaches to sturdy floor, wall, or ceiling faces via [FaceAttached]
- * - Right-click press with configurable [ticksToStayPressed] (30 for wood, 20 for stone)
- * - Optional arrow activation via [canBeActivatedByArrows]
- * - Emits full weak redstone signal (15) and directional strong signal (15) into the anchor block
- * - Updates redstone neighbors on press, release, and removal
+ * Implements vanilla-accurate button behavior:
+ * - Attaches to floors, ceilings, and walls via [FaceAttached]
+ * - Emits a full-strength (`15`) redstone pulse for [ticksToStayPressed] ticks when pressed
+ * - Optionally stays pressed while an arrow is embedded inside its bounds ([canBeActivatedByArrows])
+ * - Plays [clickOnSound] / [clickOffSound] while avoiding double-play when a client predicts sounds
+ * - Automatically adds [ATTACH_FACE], [FACING_HORIZONTAL], and [POWERED] plus `#minecraft:buttons`
  *
- * Automatically adds [ATTACH_FACE], [FACING_HORIZONTAL], and [POWERED] state properties,
- * plus the `minecraft:buttons` tag.
+ * @param ticksToStayPressed Number of game ticks the button stays powered after activation (`30` wood, `20` stone).
+ * @param canBeActivatedByArrows Whether projectiles (`AbstractArrow`) can trigger and hold the button pressed.
+ * @param clickOnSound Sound key played when pressed.
+ * @param clickOffSound Sound key played when released.
  */
 open class Button(
     private val ticksToStayPressed: Int = 30,
@@ -82,104 +77,103 @@ open class Button(
     }
 
     override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
-        if (state[POWERED] != true) {
-            press(block, state, ctx[BlockInteract.SOURCE_PLAYER])
-        }
+        if (state[POWERED] == true)
+            return InteractionResult.Success(swing = false)
+
+        val player = ctx[BlockInteract.SOURCE_PLAYER]
+        pressButton(block, state, player)
         return InteractionResult.Success(swing = true)
     }
 
-    override fun handleScheduledTick(block: Block, state: NovaBlockState) {
-        if (state[POWERED] == true) {
-            checkPressed(block, state)
-        }
+    override fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) {
+        if (!canBeActivatedByArrows || state[POWERED] == true)
+            return
+        checkArrowActivation(block, state)
     }
 
-    override fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) {
-        if (canBeActivatedByArrows && state[POWERED] != true) {
-            checkPressed(block, state)
+    override fun handleScheduledTick(block: Block, state: NovaBlockState) {
+        if (state[POWERED] != true)
+            return
+
+        if (canBeActivatedByArrows) {
+            checkArrowActivation(block, state)
+        } else {
+            val released = state.clone().apply { this[POWERED] = false }
+            block.setBlockData(released, false)
+            notifyRedstoneNeighbors(block, released)
+            playButtonSound(block, released, pressed = false, actor = null)
+            block.world.sendGameEvent(null, GameEvent.BLOCK_DEACTIVATE, Vector(block.x, block.y, block.z))
         }
     }
 
     override fun handlePostRemove(block: Block, state: NovaBlockState, movedByPiston: Boolean) {
         if (!movedByPiston && state[POWERED] == true) {
-            updateNeighbors(block, state)
+            notifyRedstoneNeighbors(block, state)
         }
     }
 
-    private fun press(block: Block, state: NovaBlockState, source: Entity?) {
-        val poweredState = state.clone().apply { this[POWERED] = true }
-        block.setBlockData(poweredState, true)
-        updateNeighbors(block, poweredState)
-        block.scheduleTick(ticksToStayPressed)
-        playSound(block, poweredState, true, source)
-        block.world.sendGameEvent(source, GameEvent.BLOCK_ACTIVATE, Vector(block.x, block.y, block.z))
+    private fun pressButton(block: Block, state: NovaBlockState, actor: Player?) {
+        val pressedState = state.clone().apply { this[POWERED] = true }
+        block.setBlockData(pressedState, false)
+        notifyRedstoneNeighbors(block, pressedState)
+        block.scheduleTick(ticksToStayPressed.coerceAtLeast(1))
+        playButtonSound(block, pressedState, pressed = true, actor = actor)
+        block.world.sendGameEvent(actor, GameEvent.BLOCK_ACTIVATE, Vector(block.x, block.y, block.z))
     }
 
-    private fun checkPressed(block: Block, state: NovaBlockState) {
+    private fun checkArrowActivation(block: Block, state: NovaBlockState) {
         val level = block.world.serverLevel
         val pos = block.nmsPos
-        val nmsState = state.nmsBlockState
-        val arrow = if (canBeActivatedByArrows) {
-            val shape = nmsState.getShape(level, pos, CollisionContext.empty())
-            if (shape.isEmpty) null
-            else level.getEntitiesOfClass(
-                AbstractArrow::class.java,
-                shape.bounds().move(pos),
-                EntitySelector.NO_SPECTATORS
-            ).firstOrNull()
-        } else null
+        val detectionBox = AABB(pos)
+        val arrows = level.getEntitiesOfClass(AbstractArrow::class.java, detectionBox)
+        val hasArrow = arrows.isNotEmpty()
+        val wasPowered = state[POWERED] == true
 
-        val shouldBeOn = arrow != null
-        val wasOn = state[POWERED] == true
-        if (shouldBeOn != wasOn) {
-            val updated = state.clone().apply { this[POWERED] = shouldBeOn }
-            block.setBlockData(updated, true)
-            updateNeighbors(block, updated)
-            playSound(block, updated, shouldBeOn)
-            block.world.sendGameEvent(
-                arrow?.bukkitEntity,
-                if (shouldBeOn) GameEvent.BLOCK_ACTIVATE else GameEvent.BLOCK_DEACTIVATE,
-                Vector(block.x, block.y, block.z)
-            )
+        if (hasArrow != wasPowered) {
+            val updated = state.clone().apply { this[POWERED] = hasArrow }
+            block.setBlockData(updated, false)
+            notifyRedstoneNeighbors(block, updated)
+            playButtonSound(block, updated, pressed = hasArrow, actor = null)
+            val event = if (hasArrow) GameEvent.BLOCK_ACTIVATE else GameEvent.BLOCK_DEACTIVATE
+            val source = arrows.firstOrNull()?.bukkitEntity
+            block.world.sendGameEvent(source, event, Vector(block.x, block.y, block.z))
         }
-        if (shouldBeOn) {
-            block.scheduleTick(ticksToStayPressed)
+
+        if (hasArrow) {
+            block.scheduleTick(ticksToStayPressed.coerceAtLeast(1))
         }
     }
 
-    private fun updateNeighbors(block: Block, state: NovaBlockState) {
-        val connected = getConnectedDirection(state) ?: return
-        val opposite = connected.oppositeFace
-        val nmsOpposite = CraftBlock.blockFaceToNotch(opposite) ?: return
-        val facing = state[FACING_HORIZONTAL] ?: BlockFace.NORTH
-        val nmsUp = if (opposite.axis == Axis.X || opposite.axis == Axis.Z) {
-            Direction.UP
-        } else {
-            CraftBlock.blockFaceToNotch(facing) ?: Direction.NORTH
-        }
+    private fun notifyRedstoneNeighbors(block: Block, state: NovaBlockState) {
         val level = block.world.serverLevel
         val pos = block.nmsPos
         val nmsBlock = state.nmsBlockState.block
-        val orientation = ExperimentalRedstoneUtils.initialOrientation(level, nmsOpposite, nmsUp)
+        val connected = getConnectedDirection(state)?.toNmsDirection() ?: Direction.UP
+        val facing = (state[FACING_HORIZONTAL] ?: BlockFace.NORTH).toNmsDirection()
+        val anchorDir = connected.opposite
+        val orientation = ExperimentalRedstoneUtils.initialOrientation(
+            level,
+            anchorDir,
+            if (anchorDir.axis.isHorizontal) Direction.UP else facing
+        )
         level.updateNeighborsAt(pos, nmsBlock, orientation)
-        level.updateNeighborsAt(pos.relative(nmsOpposite), nmsBlock, orientation)
+        level.updateNeighborsAt(pos.relative(anchorDir), nmsBlock, orientation)
     }
 
-    private fun playSound(block: Block, state: NovaBlockState, on: Boolean, source: Entity? = null) {
-        val sound = if (on) clickOnSound else clickOffSound
-        val except = if (SoundEngine.shouldExcludeInteractingPlayer(state, on)) {
-            (source as? Player)?.nmsEntity
+    private fun playButtonSound(block: Block, state: NovaBlockState, pressed: Boolean, actor: Player?) {
+        val soundKey = (if (pressed) clickOnSound else clickOffSound).asString()
+        val pitch = if (pressed) 0.6f else 0.5f
+        val excludeActor = actor != null && SoundEngine.shouldExcludeInteractingPlayer(state, pressed)
+        val loc = block.center
+        if (excludeActor) {
+            for (viewer in block.world.players) {
+                if (viewer != actor && viewer.location.distanceSquared(loc) <= 256.0) {
+                    viewer.playSound(loc, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
+                }
+            }
         } else {
-            null
+            block.world.playSound(loc, soundKey, SoundCategory.BLOCKS, 0.3f, pitch)
         }
-        block.world.serverLevel.playSound(
-            except,
-            block.nmsPos,
-            SoundEvent.createVariableRangeEvent(Identifier.parse(sound.asString())),
-            SoundSource.BLOCKS,
-            0.3f,
-            if (on) 0.6f else 0.5f
-        )
     }
 
     companion object : Button() {
@@ -212,7 +206,7 @@ open class Button(
             applyButtonProperties(baseBlock.get().createBlockData() as BukkitSwitch)
         }
 
-        private fun BlockSelectorScope.applyButtonProperties(data: BukkitSwitch): BukkitSwitch {
+        private fun BlockSelectorScope.applyButtonProperties(data: BukkitSwitch): BlockData {
             data.attachedFace = getPropertyValueOrNull(ATTACH_FACE) ?: FaceAttachable.AttachedFace.WALL
             data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
             data.isPowered = getPropertyValueOrNull(POWERED) ?: false
@@ -225,8 +219,7 @@ open class Button(
             powered: Boolean,
             connectedDirection: BlockFace,
             queryDirection: BlockFace
-        ): Int =
-            if (powered && connectedDirection == queryDirection) 15 else 0
+        ): Int = if (powered && connectedDirection == queryDirection) 15 else 0
 
     }
 

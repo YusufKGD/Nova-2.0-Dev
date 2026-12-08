@@ -5,12 +5,14 @@ import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.resources.Identifier
 import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
+import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.FenceGateBlock
+import net.minecraft.world.level.block.LeverBlock
 import net.minecraft.world.level.block.TrapDoorBlock
 import org.bukkit.Sound
 import org.bukkit.craftbukkit.CraftSound
@@ -32,7 +34,7 @@ import xyz.xenondevs.nova.world.format.WorldDataManager
 import kotlin.random.Random
 
 internal object SoundEngine : Listener, PacketListener {
-    
+
     @InternalInit(
         stage = PRE_WORLD,
         runAfter = [WorldDataManager::class]
@@ -41,25 +43,25 @@ internal object SoundEngine : Listener, PacketListener {
         registerEvents()
         registerPacketListener()
     }
-    
+
     fun overridesSound(sound: String): Boolean {
         return sound.removePrefix("minecraft:") in ResourceLookups.soundOverrides
     }
-    
+
     fun overridesSound(sound: Sound): Boolean {
         return overridesSound(CraftSound.bukkitToMinecraft(sound))
     }
-    
+
     fun overridesSound(sound: SoundEvent): Boolean {
         return overridesSound(sound.location.toString())
     }
-    
+
     @JvmStatic
     fun overridesSound(sound: Holder<SoundEvent>): Boolean {
         val location = sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
         return location.namespace == "minecraft" && location.path in ResourceLookups.soundOverrides
     }
-    
+
     /**
      * Returns `true` if the interacting player should be excluded from a server-broadcast
      * interaction sound (open/close/click) because their client already plays an un-overridden
@@ -77,19 +79,22 @@ internal object SoundEngine : Listener, PacketListener {
             is DoorBlock -> if (clientsideBlock.type().canOpenByHand()) {
                 if (active) clientsideBlock.type().doorOpen() else clientsideBlock.type().doorClose()
             } else null
+
             is TrapDoorBlock -> if (clientsideBlock.type.canOpenByHand()) {
                 if (active) clientsideBlock.type.trapdoorOpen() else clientsideBlock.type.trapdoorClose()
             } else null
+
+            is LeverBlock -> SoundEvents.LEVER_CLICK
             else -> null
         } ?: return false
         return !overridesSound(predictedSound)
     }
-    
+
     @JvmStatic
     fun broadcast(entity: Entity, oldSound: SoundEvent, newSound: SoundEvent, volume: Float, pitch: Float) {
         val level = entity.level()
         val player = if (overridesSound(oldSound)) null else entity as? Player
-        
+
         level.playSound(
             player,
             entity.x, entity.y, entity.z,
@@ -98,7 +103,7 @@ internal object SoundEngine : Listener, PacketListener {
             volume, pitch
         )
     }
-    
+
     @JvmStatic
     fun broadcastIfOverridden(
         level: Level, x: Double, y: Double, z: Double, radius: Double,
@@ -106,7 +111,7 @@ internal object SoundEngine : Listener, PacketListener {
     ) {
         if (!overridesSound(oldSound))
             return
-        
+
         MINECRAFT_SERVER.playerList.broadcast(
             null,
             x, y, z,
@@ -121,7 +126,7 @@ internal object SoundEngine : Listener, PacketListener {
             )
         )
     }
-    
+
     @PacketHandler
     private fun handleSoundPacket(event: ClientboundSoundPacketEvent) {
         val location = event.sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
@@ -129,7 +134,7 @@ internal object SoundEngine : Listener, PacketListener {
             event.sound = getNovaSound(location.path)
         }
     }
-    
+
     @PacketHandler
     private fun handleSoundPacket(event: ClientboundSoundEntityPacketEvent) {
         val location = event.sound.unwrap().mapBoth({ it.identifier() }, { it.location }).take()
@@ -137,8 +142,8 @@ internal object SoundEngine : Listener, PacketListener {
             event.sound = getNovaSound(location.path)
         }
     }
-    
+
     private fun getNovaSound(path: String): Holder<SoundEvent> =
         Holder.direct(SoundEvent.createVariableRangeEvent(Identifier.fromNamespaceAndPath("nova", path)))
-    
+
 }

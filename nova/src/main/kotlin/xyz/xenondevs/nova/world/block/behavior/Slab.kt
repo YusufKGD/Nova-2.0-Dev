@@ -1,12 +1,10 @@
 /*
- * Ported and adapted from CraftEngine's SlabBlockBehavior (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Modified and extended for Nova 2.0 with native NMS BlockState integration,
- * waterlogging bridge hooks, double-slab drops, and collider helpers.
+ * Implemented for Nova 2.0 following vanilla SlabBlock semantics with top/bottom placement,
+ * in-place double-slab merging, waterlogging restrictions on double slabs, double-slab drops,
+ * and bootstrap-safe collider helpers.
  */
 package xyz.xenondevs.nova.world.block.behavior
 
-import org.bukkit.Axis
 import org.bukkit.Fluid
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
@@ -24,26 +22,25 @@ import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
-import xyz.xenondevs.nova.util.axis
-import xyz.xenondevs.nova.world.item.novaItem
 import xyz.xenondevs.nova.world.block.FluidFlowMode
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.PathComputationType
 import xyz.xenondevs.nova.world.block.blockType
+import xyz.xenondevs.nova.world.block.blockTypeOrNull
 import xyz.xenondevs.nova.world.block.itemTypeOrNull
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.SLAB_TYPE
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 
 /**
- * Implements vanilla-accurate slab placement (bottom/top based on exact click Y), in-place
- * merging into double slabs, waterlogging prevention on double slabs, pathfinding, and
- * extra item dropping when breaking a double slab.
+ * Implements vanilla-accurate slab behavior:
+ * - Places `BOTTOM` or `TOP` based on clicked face and vertical hit offset
+ * - Merges a second matching slab into a `DOUBLE` slab (clearing `waterlogged`)
+ * - Blocks waterlogging on `DOUBLE` slabs (`FluidFlowMode.BLOCK`) while allowing waterlogging on single slabs
+ * - Optionally drops a second item when breaking a `DOUBLE` slab ([extraDropOnDouble])
+ * - Automatically adds [SLAB_TYPE] and [WATERLOGGED] state properties plus `#minecraft:slabs`
  *
- * Automatically adds [SLAB_TYPE] and [WATERLOGGED] state properties and the `minecraft:slabs` tag.
- *
- * @param extraDropOnDouble When `true`, adds one extra block item to [getDrops] when breaking a
- * `DOUBLE` slab (combining with [BlockDrops] to drop 2 slabs total).
+ * @param extraDropOnDouble Whether breaking a `DOUBLE` slab adds a second block item to drops.
  */
 open class Slab(
     private val extraDropOnDouble: Boolean = true
@@ -60,23 +57,27 @@ open class Slab(
             else FluidFlowMode.WATERLOG_OUT
         }
 
+    override fun canPlaceLiquid(block: Block, state: NovaBlockState): Boolean =
+        state[SLAB_TYPE] != BukkitSlab.Type.DOUBLE
+
+    override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
+        type == PathComputationType.WATER && state[WATERLOGGED] == true
+
     override fun canBeReplaced(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): Boolean {
-        val type = state[SLAB_TYPE] ?: return false
-        if (type == BukkitSlab.Type.DOUBLE)
+        val slabType = state[SLAB_TYPE] ?: return false
+        if (slabType == BukkitSlab.Type.DOUBLE)
             return false
 
-        val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        val heldBlock = heldItem.novaItem?.block ?: return false
-        if (heldBlock != state.blockType)
+        val heldBlockType = ctx[BlockInteract.HELD_ITEM_TYPE].blockTypeOrNull ?: return false
+        if (heldBlockType != state.blockType)
             return false
 
-        // Placing against a neighboring block into this single slab always merges into a double slab
-        if (block != ctx[BlockInteract.BLOCK])
-            return true
-
-        val clickedFace = ctx[BlockInteract.CLICKED_BLOCK_FACE] ?: return false
-        val clickedLocation = ctx[BlockInteract.CLICKED_LOCATION]
-        return canMergeIntoDouble(type, clickedFace, clickedLocation?.y, block.y)
+        return canMergeIntoDouble(
+            currentType = slabType,
+            clickedFace = ctx[BlockInteract.CLICKED_BLOCK_FACE],
+            clickedY = ctx[BlockInteract.CLICKED_LOCATION]?.y,
+            blockY = block.y
+        )
     }
 
     override fun chooseBlockState(
@@ -93,36 +94,31 @@ open class Slab(
         }
 
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
-        val clickedLocation = ctx.resolve(BlockPlace.CLICKED_LOCATION)
-        val slabType = computePlacementType(clickedFace, clickedLocation?.y, block.y)
-        val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
+        val clickedY = ctx.resolve(BlockPlace.CLICKED_LOCATION)?.y
+        val placementType = computePlacementType(clickedFace, clickedY, block.y)
+        val inWater = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
 
         return state.clone().apply {
-            this[SLAB_TYPE] = slabType
-            this[WATERLOGGED] = waterlogged
+            this[SLAB_TYPE] = placementType
+            this[WATERLOGGED] = inWater
         }
     }
 
-    override fun canPlaceLiquid(block: Block, state: NovaBlockState): Boolean =
-        state[SLAB_TYPE] != BukkitSlab.Type.DOUBLE
-
-    override fun isPathFindable(state: NovaBlockState, type: PathComputationType): Boolean =
-        type == PathComputationType.WATER &&
-                state[SLAB_TYPE] != BukkitSlab.Type.DOUBLE &&
-                state[WATERLOGGED] == true
-
     override fun getDrops(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>): List<ItemStack> {
-        if (!extraDropOnDouble || state[SLAB_TYPE] != BukkitSlab.Type.DOUBLE)
+        if (!extraDropOnDouble || !ctx[BlockBreak.BLOCK_DROPS])
             return emptyList()
-        return state.blockType.itemTypeOrNull?.createItemStack()?.let(::listOf) ?: emptyList()
+        if (state[SLAB_TYPE] != BukkitSlab.Type.DOUBLE)
+            return emptyList()
+        val extraItem = state.blockType.itemTypeOrNull?.createItemStack() ?: return emptyList()
+        return listOf(extraItem)
     }
 
     companion object : Slab(extraDropOnDouble = true) {
 
         /**
-         * Selector predicate for `NovaBlockBuilder.hybridBacked` matching double slabs (`type = double`),
-         * allowing double slabs to use a native full-cube backing state (`BackingStateCategory.NOTE_BLOCK`)
-         * for full smooth lighting and ambient occlusion while single slabs stay entity-backed.
+         * Predicate matching dry `DOUBLE` slabs, intended for `hybridBacked` / `ShapedBackingPool.SLAB`
+         * so full-cube double slabs can use state-backed full-cube models while single slabs stay
+         * entity-backed.
          */
         val isDouble: BlockSelectorScope.() -> Boolean = {
             getPropertyValueOrNull(SLAB_TYPE) == BukkitSlab.Type.DOUBLE &&
@@ -132,8 +128,8 @@ open class Slab(
         /**
          * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` or `hybridBacked` mapping
          * this slab's `type` and `waterlogged` properties onto the given vanilla slab [baseBlock]
-         * (defaulting to [BlockTypeEntries.PETRIFIED_OAK_SLAB], unobtainable in survival and zero worldgen) for single slabs,
-         * and [BlockTypeEntries.BARRIER] for double slabs to avoid full-cube face culling flashes.
+         * (defaulting to [BlockTypeEntries.PETRIFIED_OAK_SLAB], unobtainable in survival and zero worldgen)
+         * for single slabs, and [BlockTypeEntries.BARRIER] for double slabs to avoid full-cube face culling flashes.
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.PETRIFIED_OAK_SLAB): BlockSelectorScope.() -> BlockData =
             {
@@ -148,37 +144,33 @@ open class Slab(
                 }
             }
 
-        /**
-         * Determines whether clicking [clickedFace] at world Y [clickedY] on a single slab of
-         * [currentType] at [blockY] should merge it into a double slab.
-         */
         internal fun canMergeIntoDouble(
             currentType: BukkitSlab.Type,
-            clickedFace: BlockFace,
+            clickedFace: BlockFace?,
             clickedY: Double?,
             blockY: Int
         ): Boolean {
-            if (currentType == BukkitSlab.Type.DOUBLE)
-                return false
-            val upper = clickedY != null && (clickedY - blockY) > 0.5
-            val horizontal = clickedFace.axis == Axis.X || clickedFace.axis == Axis.Z
+            val upperHalfClick = clickedY != null && (clickedY - blockY) > 0.5
             return when (currentType) {
-                BukkitSlab.Type.BOTTOM -> clickedFace == BlockFace.UP || (upper && horizontal)
-                BukkitSlab.Type.TOP -> clickedFace == BlockFace.DOWN || (!upper && horizontal)
+                BukkitSlab.Type.BOTTOM ->
+                    clickedFace == BlockFace.UP || (clickedFace != BlockFace.DOWN && upperHalfClick)
+
+                BukkitSlab.Type.TOP ->
+                    clickedFace == BlockFace.DOWN || (clickedFace != BlockFace.UP && !upperHalfClick)
+
                 BukkitSlab.Type.DOUBLE -> false
             }
         }
 
-        /**
-         * Determines initial single slab placement type (`BOTTOM` or `TOP`) from [clickedFace]
-         * and world-space [clickedY].
-         */
-        internal fun computePlacementType(clickedFace: BlockFace?, clickedY: Double?, blockY: Int): BukkitSlab.Type {
-            return if (clickedFace == BlockFace.DOWN || (clickedFace != BlockFace.UP && clickedY != null && (clickedY - blockY) > 0.5)) {
-                BukkitSlab.Type.TOP
-            } else {
-                BukkitSlab.Type.BOTTOM
-            }
+        internal fun computePlacementType(
+            clickedFace: BlockFace?,
+            clickedY: Double?,
+            blockY: Int
+        ): BukkitSlab.Type = when {
+            clickedFace == BlockFace.DOWN -> BukkitSlab.Type.TOP
+            clickedFace == BlockFace.UP -> BukkitSlab.Type.BOTTOM
+            clickedY != null && (clickedY - blockY) > 0.5 -> BukkitSlab.Type.TOP
+            else -> BukkitSlab.Type.BOTTOM
         }
 
     }

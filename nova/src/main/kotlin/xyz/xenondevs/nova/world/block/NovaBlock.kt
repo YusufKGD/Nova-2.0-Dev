@@ -160,7 +160,8 @@ internal fun <T : Any> BlockType.getBehaviorOrNull(type: KClass<T>): T? =
 
 @PublishedApi
 internal fun <T : Any> BlockType.getBehaviorOrThrow(type: KClass<T>): T =
-    getBehaviorOrNull(type) ?: throw NoSuchElementException("${key.asString()} has no behavior of type ${type.simpleName}")
+    getBehaviorOrNull(type)
+        ?: throw NoSuchElementException("${key.asString()} has no behavior of type ${type.simpleName}")
 
 var BukkitBlock.blockType: BlockType
     get() = (this as CraftBlock).blockState.blockType
@@ -258,10 +259,10 @@ internal open class NovaBlock(
     breakParticles: Provider<BlockType?>,
     showBreakAnimation: Provider<Boolean>
 ) : Block(properties.get()), NmsFallable {
-    
+
     val key: Key
         get() = entry.key
-    
+
     val name by combinedProvider(name, style) { name, style -> name.style(name.style().merge(style)) }
     val style by style
     val behaviors by behaviors
@@ -269,38 +270,39 @@ internal open class NovaBlock(
     val hitParticles by hitParticles
     val breakParticles by breakParticles
     val showBreakAnimation by showBreakAnimation
-    
+
     val fluidFlowModes: Map<NmsBlockState, FluidFlowMode>
-        by selectFluidFlowMode.map { selector ->
-            stateDefinition.possibleStates.associateWithTo(IdentityHashMap()) { state ->
-                val proto = ProtoBlockState(entry, state.toPropertyStringMap())
-                val mode = BlockSelectorScope(proto).selector()
-                if (mode.requiresWaterloggedState && !state.hasProperty(BlockStateProperties.WATERLOGGED))
-                    FluidFlowMode.BLOCK
-                else mode
+            by selectFluidFlowMode.map { selector ->
+                stateDefinition.possibleStates.associateWithTo(IdentityHashMap()) { state ->
+                    val proto = ProtoBlockState(entry, state.toPropertyStringMap())
+                    val mode = BlockSelectorScope(proto).selector()
+                    if (mode.requiresWaterloggedState && !state.hasProperty(BlockStateProperties.WATERLOGGED))
+                        FluidFlowMode.BLOCK
+                    else mode
+                }
             }
-        }
-    
+
     private val soundTypes: Map<NmsBlockState, SoundType>
-        by selectSoundGroup.map { selector ->
-            stateDefinition.possibleStates.associateWithTo(IdentityHashMap()) { state ->
-                val proto = ProtoBlockState(entry, state.toPropertyStringMap())
-                BlockSelectorScope(proto).selector().nmsSoundType
+            by selectSoundGroup.map { selector ->
+                stateDefinition.possibleStates.associateWithTo(IdentityHashMap()) { state ->
+                    val proto = ProtoBlockState(entry, state.toPropertyStringMap())
+                    BlockSelectorScope(proto).selector().nmsSoundType
+                }
             }
+
+    val modelProviders: Provider<Map<NmsBlockState, BlockModelProvider>> =
+        ResourceLookups.blockModelLookup.map { lookup ->
+            val map = IdentityHashMap<NmsBlockState, BlockModelProvider>()
+            for ([protoState, model] in lookup) {
+                if (protoState.entry != entry)
+                    continue
+                val nmsState = runCatching { protoState.toBlockState(defaultBlockState) }.getOrNull()
+                    ?: continue
+                map[nmsState] = model
+            }
+            map
         }
-    
-    val modelProviders: Provider<Map<NmsBlockState, BlockModelProvider>> = ResourceLookups.blockModelLookup.map { lookup ->
-        val map = IdentityHashMap<NmsBlockState, BlockModelProvider>()
-        for ([protoState, model] in lookup) {
-            if (protoState.entry != entry)
-                continue
-            val nmsState = runCatching { protoState.toBlockState(defaultBlockState) }.getOrNull()
-                ?: continue
-            map[nmsState] = model
-        }
-        map
-    }
-    
+
     private val extraColliderShapes: Provider<Map<NmsBlockState, VoxelShape>> = modelProviders.map { providers ->
         providers.mapValuesTo(IdentityHashMap()) { entry ->
             (entry.value as? DisplayEntityBlockModelProvider)
@@ -316,30 +318,40 @@ internal open class NovaBlock(
                 .let { shapes -> Shapes.or(Shapes.empty(), *shapes.toTypedArray()) }
         }
     }
-    
+
     private val _clientsideBlockStates: Provider<Map<NmsBlockState, NmsBlockState>> =
         modelProviders.map { it.mapValues { [_, mp] -> mp.clientsideBlockState } }
-    
+
     val clientsideBlockStates: Map<NmsBlockState, NmsBlockState> by _clientsideBlockStates
     val clientsideBlock: Block by _clientsideBlockStates.map { it.entries.first().value.block }
-    
+
     init {
         // adjust defaultBlockState to the actual defaults of the properties
-        registerDefaultState(stateProperties.fold(defaultBlockState) { state, prop -> state.setValue(prop, prop.defaultValue) })
-        
+        registerDefaultState(stateProperties.fold(defaultBlockState) { state, prop ->
+            state.setValue(
+                prop,
+                prop.defaultValue
+            )
+        })
+
         stateDefinition.possibleStates.forEach(BLOCK_STATE_REGISTRY::add)
-        
+
         val flammable = flammable.get()
         (Blocks.FIRE as FireBlock).setFlammable(this, flammable.igniteOdds, flammable.burnOdds)
     }
-    
+
     override fun createBlockStateDefinition(builder: StateDefinition.Builder<Block, NmsBlockState>) {
         for (property in STATE_PROPERTIES.get()) {
             builder.add(property.nmsProperty)
         }
     }
-    
-    override fun getShape(state: NmsBlockState, level: BlockGetter, pos: NmsBlockPos, context: CollisionContext): VoxelShape {
+
+    override fun getShape(
+        state: NmsBlockState,
+        level: BlockGetter,
+        pos: NmsBlockPos,
+        context: CollisionContext
+    ): VoxelShape {
         if (level is ServerLevel && behaviors.isNotEmpty()) {
             val block = pos.toBlock(level.world)
             val novaState = NovaBlockStateImpl(state)
@@ -358,8 +370,13 @@ internal open class NovaBlock(
             clientsideState.getShape(level, pos, context)
         )
     }
-    
-    override fun getCollisionShape(state: NmsBlockState, level: BlockGetter, pos: NmsBlockPos, context: CollisionContext): VoxelShape {
+
+    override fun getCollisionShape(
+        state: NmsBlockState,
+        level: BlockGetter,
+        pos: NmsBlockPos,
+        context: CollisionContext
+    ): VoxelShape {
         if (level is ServerLevel && behaviors.isNotEmpty()) {
             val block = pos.toBlock(level.world)
             val novaState = NovaBlockStateImpl(state)
@@ -378,21 +395,23 @@ internal open class NovaBlock(
             clientsideState.getCollisionShape(level, pos, context)
         )
     }
-    
+
     private fun withExtraColliders(state: NmsBlockState, shape: VoxelShape): VoxelShape {
         val extraColliderShape = extraColliderShapes.get()[state] ?: Shapes.empty()
         return if (extraColliderShape.isEmpty) shape else Shapes.or(shape, extraColliderShape)
     }
-    
+
     override fun getOcclusionShape(state: NmsBlockState): VoxelShape =
         modelProviders.get()[state]?.clientsideBlockState?.occlusionShape ?: super.getOcclusionShape(state)
-    
+
     override fun getLightDampening(state: NmsBlockState): Int =
         modelProviders.get()[state]?.clientsideBlockState?.lightDampening ?: super.getLightDampening(state)
-    
+
     override fun propagatesSkylightDown(state: NmsBlockState): Boolean =
-        modelProviders.get()[state]?.clientsideBlockState?.propagatesSkylightDown() ?: super.propagatesSkylightDown(state)
-    
+        modelProviders.get()[state]?.clientsideBlockState?.propagatesSkylightDown() ?: super.propagatesSkylightDown(
+            state
+        )
+
     override fun getFluidState(state: NmsBlockState): FluidState {
         if (behaviors.isNotEmpty()) {
             val fixed = behaviors.firstNotNullOfOrNull { it.getFixedFluid(NovaBlockStateImpl(state)) }
@@ -405,11 +424,11 @@ internal open class NovaBlock(
             Fluids.WATER.getSource(false)
         else super.getFluidState(state)
     }
-    
+
     override fun getSoundType(state: NmsBlockState): SoundType {
         return soundTypes[state] ?: super.getSoundType(state)
     }
-    
+
     //<editor-fold desc="event methods">
     /**
      * Checks whether a block of [state] can be placed at [pos] using the given [ctx].
@@ -421,30 +440,30 @@ internal open class NovaBlock(
     ): Boolean = coroutineScope {
         if (behaviors.isEmpty())
             return@coroutineScope true
-        
+
         return@coroutineScope behaviors
             .map { async { it.canPlace(block, state, ctx) } }
             .awaitAll()
             .all { it }
     }
-    
+
     /**
      * Chooses the appropriate [NovaBlockState] for placement given the [ctx].
      */
     context(ctx: ContextParamResolver<BlockPlace>)
     fun chooseBlockState(): NovaBlockState {
         var blockState = defaultBlockState
-        
+
         fun <T : Comparable<T>> applyProperty(property: BlockStateProperty<T>) {
             val value = property.initializer.fill(ctx)
                 ?: return
             blockState = blockState.setValue(property, value)
         }
-        
+
         for (property in stateProperties) {
             applyProperty(property)
         }
-        
+
         var novaState: NovaBlockState = NovaBlockStateImpl(blockState)
         val block = ctx.resolve(BlockPlace.BLOCK)
         if (block != null && behaviors.isNotEmpty()) {
@@ -452,15 +471,15 @@ internal open class NovaBlock(
                 behaviors.fold(novaState) { acc, behavior -> behavior.chooseBlockState(block, acc, ctx) }
             }
         }
-        
+
         return novaState
     }
-    
+
     fun canBeReplaced(block: BukkitBlock, state: NovaBlockState, ctx: Context<BlockInteract>): Boolean =
         runSafely("check can be replaced", fallback = false) {
             behaviors.any { it.canBeReplaced(block, state, ctx) }
         }
-    
+
     fun canPlaceLiquid(level: BlockGetter, pos: NmsBlockPos, state: NmsBlockState): Boolean {
         if (level !is ServerLevel || behaviors.isEmpty())
             return true
@@ -470,7 +489,7 @@ internal open class NovaBlock(
             behaviors.all { it.canPlaceLiquid(block, novaState) }
         }
     }
-    
+
     override fun useItemOn(
         nmsItemStack: NmsItemStack,
         nmsBlockState: NmsBlockState,
@@ -483,17 +502,17 @@ internal open class NovaBlock(
         // check cooldown since Nova applies cooldowns in all item-use cases
         if (nmsPlayer.cooldowns.isOnCooldown(nmsItemStack))
             return NmsInteractionResult.PASS
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
         val player = nmsPlayer.bukkitEntity
         val itemStack = nmsItemStack.asBukkitCopy()
         val hand = nmsHand.bukkitEquipmentSlot
         val face = nmsHitResult.direction.blockFace
-        
+
         if (player is Player && !ProtectionManager.canUseBlock(player, itemStack, block))
             return NmsInteractionResult.FAIL
-        
+
         val hitLoc = nmsHitResult.location
         val ctx = Context.intention(BlockInteract)
             .param(BlockInteract.BLOCK, block)
@@ -504,7 +523,7 @@ internal open class NovaBlock(
             .param(BlockInteract.CLICKED_BLOCK_FACE, face)
             .param(BlockInteract.CLICKED_LOCATION, Location(nmsLevel.world, hitLoc.x, hitLoc.y, hitLoc.z))
             .build()
-        
+
         val result = runSafely("use item on", InteractionResult.Fail) {
             for (behavior in behaviors) {
                 val result = behavior.useItemOn(block, blockState, ctx)
@@ -513,16 +532,16 @@ internal open class NovaBlock(
             }
             return@runSafely InteractionResult.Pass
         }
-        
+
         if (result is InteractionResult.Success)
             result.performActions(player, hand)
-        
+
         return when (val nms = result.toNms()) {
             is NmsInteractionResult.Pass -> NmsInteractionResult.TRY_WITH_EMPTY_HAND
             else -> nms
         }
     }
-    
+
     override fun useWithoutItem(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -534,10 +553,10 @@ internal open class NovaBlock(
         val blockState = NovaBlockStateImpl(nmsBlockState)
         val player = nmsPlayer.bukkitEntity
         val face = nmsHitResult.direction.blockFace
-        
+
         if (player is Player && !ProtectionManager.canUseBlock(player, null, block))
             return NmsInteractionResult.FAIL
-        
+
         val hitLoc = nmsHitResult.location
         val ctx = Context.intention(BlockInteract)
             .param(BlockInteract.BLOCK, block)
@@ -546,7 +565,7 @@ internal open class NovaBlock(
             .param(BlockInteract.CLICKED_BLOCK_FACE, face)
             .param(BlockInteract.CLICKED_LOCATION, Location(nmsLevel.world, hitLoc.x, hitLoc.y, hitLoc.z))
             .build()
-        
+
         val result = runSafely("use", InteractionResult.Fail) {
             for (behavior in behaviors) {
                 val result = behavior.use(block, blockState, ctx)
@@ -557,13 +576,13 @@ internal open class NovaBlock(
             }
             return@runSafely InteractionResult.Pass
         }
-        
+
         if (result is InteractionResult.Success)
             result.performActions(player, EquipmentSlot.HAND)
-        
+
         return result.toNms()
     }
-    
+
     override fun attack(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -578,12 +597,12 @@ internal open class NovaBlock(
             .param(BlockBreak.SOURCE_ENTITY, nmsPlayer.bukkitEntity)
             .param(BlockBreak.TOOL_ITEM_STACK, nmsPlayer.getItemInHand(InteractionHand.MAIN_HAND).asBukkitCopy())
             .build()
-        
+
         runSafely("handle attack") {
             behaviors.forEach { it.handleAttack(block, blockState, ctx) }
         }
     }
-    
+
     fun nmsHandlePlace(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -598,11 +617,11 @@ internal open class NovaBlock(
                 .param(BlockPlace.BLOCK_STATE, blockState)
                 .param(BlockPlace.PREVIOUS_BLOCK_STATE, nmsOldBlockState.bukkitBlockData)
                 .build()
-        
+
         NovaWaterloggingBridge.scheduleWaterTickIfWaterlogged(nmsBlockState, nmsLevel, nmsPos)
         handlePlace(block, blockState, ctx)
     }
-    
+
     /**
      * Handles the placement of a block of [state] at [pos] with the given [ctx].
      */
@@ -614,7 +633,7 @@ internal open class NovaBlock(
         modelProviders.get()[state.nmsBlockState]?.load(block)
         behaviors.forEach { it.handlePlace(block, state, ctx) }
     }
-    
+
     fun nmsHandleStateChange(
         nmsOldBlockState: NmsBlockState,
         nmsNewBlockState: NmsBlockState,
@@ -627,7 +646,7 @@ internal open class NovaBlock(
         newProvider.replace(nmsPos.toBlock(nmsLevel.world), oldProvider)
         NovaWaterloggingBridge.scheduleWaterTickIfWaterlogged(nmsNewBlockState, nmsLevel, nmsPos)
     }
-    
+
     fun nmsHandleBreak(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -636,15 +655,16 @@ internal open class NovaBlock(
     ) {
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
-        val ctx = ImplicitIntentions.BLOCK_BREAK.getOrNull()?.takeIf { it[BlockBreak.BLOCK] == block } // TODO: also look for block place implicit intention as that can cause replacement -> break
+        val ctx = ImplicitIntentions.BLOCK_BREAK.getOrNull()
+            ?.takeIf { it[BlockBreak.BLOCK] == block } // TODO: also look for block place implicit intention as that can cause replacement -> break
             ?: Context.intention(BlockBreak)
                 .param(BlockBreak.BLOCK, block)
                 .param(BlockBreak.BLOCK_STATE, blockState)
                 .build()
-        
+
         handleBreak(block, blockState, ctx)
     }
-    
+
     /**
      * Handles the destruction of a block of [state] at [pos] with the given [ctx].
      */
@@ -656,7 +676,7 @@ internal open class NovaBlock(
         modelProviders.get()[state.nmsBlockState]?.unload(block)
         behaviors.forEach { it.handleBreak(block, state, ctx) }
     }
-    
+
     override fun neighborChanged(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -671,7 +691,7 @@ internal open class NovaBlock(
             behaviors.forEach { it.handleNeighborChanged(block, blockState) }
         }
     }
-    
+
     override fun updateShape(
         nmsBlockState: NmsBlockState,
         nmsLevel: LevelReader,
@@ -684,7 +704,7 @@ internal open class NovaBlock(
     ): NmsBlockState {
         if (nmsLevel !is ServerLevel)
             return nmsBlockState // TODO: Find a good way to handle non-server level (e.g. during some early world gen)
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState: NovaBlockState = NovaBlockStateImpl(nmsBlockState)
         val neighborBlock = nmsNeighbourPos.toBlock(nmsLevel.world)
@@ -713,18 +733,18 @@ internal open class NovaBlock(
         }
         return updatedState
     }
-    
+
     override fun canSurvive(nmsBlockState: NmsBlockState, nmsLevel: LevelReader, nmsPos: NmsBlockPos): Boolean {
         if (nmsLevel !is ServerLevel || behaviors.isEmpty())
             return super.canSurvive(nmsBlockState, nmsLevel, nmsPos)
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
         return runSafely("check can survive", fallback = true) {
             behaviors.all { it.canSurvive(block, blockState) }
         }
     }
-    
+
     override fun isSignalSource(nmsBlockState: NmsBlockState): Boolean {
         if (behaviors.isEmpty())
             return false
@@ -733,7 +753,7 @@ internal open class NovaBlock(
             behaviors.any { it.isSignalSource(blockState) }
         }
     }
-    
+
     override fun getSignal(
         nmsBlockState: NmsBlockState,
         nmsLevel: BlockGetter,
@@ -749,7 +769,7 @@ internal open class NovaBlock(
             behaviors.maxOfOrNull { it.getSignal(block, blockState, face) } ?: 0
         }
     }
-    
+
     override fun getDirectSignal(
         nmsBlockState: NmsBlockState,
         nmsLevel: BlockGetter,
@@ -765,7 +785,7 @@ internal open class NovaBlock(
             behaviors.maxOfOrNull { it.getDirectSignal(block, blockState, face) } ?: 0
         }
     }
-    
+
     override fun affectNeighborsAfterRemoval(
         nmsBlockState: NmsBlockState,
         nmsLevel: ServerLevel,
@@ -781,18 +801,22 @@ internal open class NovaBlock(
             behaviors.forEach { it.handlePostRemove(block, blockState, movedByPiston) }
         }
     }
-    
+
     override fun isPathfindable(nmsBlockState: NmsBlockState, nmsType: NmsPathComputationType): Boolean {
         if (behaviors.isEmpty())
             return super.isPathfindable(nmsBlockState, nmsType)
         val blockState = NovaBlockStateImpl(nmsBlockState)
         val type = PathComputationType.fromNms(nmsType)
-        return runSafely("check pathfindable", fallback = super.isPathfindable(nmsBlockState, nmsType), allowOffMain = true) {
+        return runSafely(
+            "check pathfindable",
+            fallback = super.isPathfindable(nmsBlockState, nmsType),
+            allowOffMain = true
+        ) {
             behaviors.firstNotNullOfOrNull { it.isPathFindable(blockState, type) }
                 ?: super.isPathfindable(nmsBlockState, nmsType)
         }
     }
-    
+
     override fun randomTick(
         nmsBlockState: NmsBlockState,
         nmsLevel: ServerLevel,
@@ -805,7 +829,7 @@ internal open class NovaBlock(
             behaviors.forEach { it.handleRandomTick(block, blockState) }
         }
     }
-    
+
     override fun tick(
         nmsBlockState: NmsBlockState,
         nmsLevel: ServerLevel,
@@ -818,7 +842,7 @@ internal open class NovaBlock(
             behaviors.forEach { it.handleScheduledTick(block, blockState) }
         }
     }
-    
+
     override fun onLand(
         nmsLevel: Level,
         nmsPos: NmsBlockPos,
@@ -828,7 +852,7 @@ internal open class NovaBlock(
     ) {
         if (nmsLevel !is ServerLevel)
             return
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
         val replacedState = nmsReplacedState.bukkitBlockData
@@ -837,7 +861,7 @@ internal open class NovaBlock(
             behaviors.forEach { it.handleFallingBlockLand(block, blockState, replacedState, entity) }
         }
     }
-    
+
     override fun onBrokenAfterFall(
         nmsLevel: Level,
         nmsPos: NmsBlockPos,
@@ -845,7 +869,7 @@ internal open class NovaBlock(
     ) {
         if (nmsLevel !is ServerLevel)
             return
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsEntity.blockState)
         val entity = nmsEntity.bukkitEntity as BukkitFallingBlock
@@ -853,14 +877,14 @@ internal open class NovaBlock(
             behaviors.forEach { it.handleFallingBlockDestroy(block, blockState, entity) }
         }
     }
-    
+
     override fun isRandomlyTicking(nmsBlockState: NmsBlockState): Boolean {
         val blockState = NovaBlockStateImpl(nmsBlockState)
         return runSafely("check random ticking", false, allowOffMain = true) {
             behaviors.any { it.ticksRandomly(blockState) }
         }
     }
-    
+
     override fun entityInside(
         nmsBlockState: NmsBlockState,
         nmsLevel: Level,
@@ -876,7 +900,7 @@ internal open class NovaBlock(
             return behaviors.forEach { it.handleEntityInside(block, blockState, entity) }
         }
     }
-    
+
     override fun fallOn(
         nmsLevel: Level,
         nmsBlockState: NmsBlockState,
@@ -896,7 +920,7 @@ internal open class NovaBlock(
         }
         super.fallOn(nmsLevel, nmsBlockState, nmsPos, nmsEntity, fallDistance)
     }
-    
+
     override fun stepOn(
         nmsLevel: Level,
         nmsPos: NmsBlockPos,
@@ -913,7 +937,7 @@ internal open class NovaBlock(
         }
         super.stepOn(nmsLevel, nmsPos, nmsBlockState, nmsEntity)
     }
-    
+
     override fun spawnDestroyByEntityParticles(
         nmsLevel: Level,
         nmsEntity: NmsEntity?,
@@ -927,14 +951,14 @@ internal open class NovaBlock(
         else null
         BlockUtils.playBreakEffects(blockState, block, excludedPlayer)
     }
-    
+
     override fun getDrops(nmsBlockState: NmsBlockState, params: LootParams.Builder): MutableList<NmsItemStack> {
         val nmsLevel = params.level
         val origin = params.getParameter(LootContextParams.ORIGIN)
         val nmsPos = NmsBlockPos.containing(origin)
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
-        
+
         val ctx = ImplicitIntentions.BLOCK_BREAK.getOrNull()?.takeIf { it[BlockBreak.BLOCK] == block } ?: run {
             val tool = (params.getOptionalParameter(LootContextParams.TOOL) as? NmsItemStack)?.asBukkitCopy()
             val entity = params.getOptionalParameter(LootContextParams.THIS_ENTITY)?.bukkitEntity
@@ -948,11 +972,11 @@ internal open class NovaBlock(
                 .param(BlockBreak.TILE_ENTITY_NOVA, blockEntity?.tileEntity)
                 .build()
         }
-        
+
         return getDrops(block, blockState, ctx)
             .mapTo(ArrayList()) { it.unwrap().copy() }
     }
-    
+
     /**
      * Retrieves the items that would be dropped when breaking a block of [state] at [pos] with the given [ctx].
      */
@@ -965,7 +989,7 @@ internal open class NovaBlock(
             return emptyList()
         return behaviors.flatMap { it.getDrops(block, state, ctx) }
     }
-    
+
     override fun getExpDrop(
         nmsBlockState: NmsBlockState,
         nmsLevel: ServerLevel,
@@ -982,10 +1006,10 @@ internal open class NovaBlock(
                 .param(BlockBreak.SOURCE_ENTITY, currentPacketSourcePlayer)
                 .param(BlockBreak.HELD_ITEM_STACK, nmsTool.asBukkitCopy())
                 .build()
-        
+
         return getExp(block, blockState, ctx)
     }
-    
+
     /**
      * Retrieves the amount of experience that would be dropped when breaking a block of [state] at [pos] with the given [ctx].
      */
@@ -998,7 +1022,21 @@ internal open class NovaBlock(
             return 0
         return behaviors.sumOf { it.getExp(block, state, ctx) }
     }
-    
+
+    /**
+     * Retrieves all blocks linked to [block] as part of a multi-block structure (excluding duplicates).
+     */
+    fun getLinkedBlocks(block: BukkitBlock, state: NovaBlockState): List<BukkitBlock> =
+        runSafely("get linked blocks", emptyList()) {
+            if (behaviors.isEmpty())
+                return@runSafely emptyList()
+            val result = LinkedHashSet<BukkitBlock>()
+            for (behavior in behaviors) {
+                result.addAll(behavior.getLinkedBlocks(block, state))
+            }
+            result.toList()
+        }
+
     override fun getCloneItemStack(
         nmsLevel: LevelReader,
         nmsPos: NmsBlockPos,
@@ -1007,7 +1045,7 @@ internal open class NovaBlock(
     ): NmsItemStack {
         if (nmsLevel !is ServerLevel) // shouldn't be possible
             return NmsItemStack.EMPTY
-        
+
         val block = nmsPos.toBlock(nmsLevel.world)
         val blockState = NovaBlockStateImpl(nmsBlockState)
         val ctx = Context.intention(BlockInteract)
@@ -1016,15 +1054,15 @@ internal open class NovaBlock(
             .param(BlockInteract.INCLUDE_DATA, includeData)
             .param(BlockInteract.SOURCE_ENTITY, currentPacketSourcePlayer)
             .build()
-        
+
         return runSafely("pick block creative", { item?.createItemStack() }) {
             behaviors.firstNotNullOfOrNull { it.pickBlockCreative(block, blockState, ctx) } ?: item?.createItemStack()
         }.unwrap()
     }
-    
+
     protected inline fun runSafely(name: String, allowOffMain: Boolean = false, run: () -> Unit) =
         runSafely(name, Unit, allowOffMain, run)
-    
+
     private inline fun <T> runSafely(name: String, fallback: T, allowOffMain: Boolean = false, run: () -> T): T {
         if (!allowOffMain)
             checkServerThread()
@@ -1035,8 +1073,13 @@ internal open class NovaBlock(
         }
         return fallback
     }
-    
-    private inline fun <T> runSafely(name: String, lazyFallback: () -> T, allowOffMain: Boolean = false, run: () -> T): T {
+
+    private inline fun <T> runSafely(
+        name: String,
+        lazyFallback: () -> T,
+        allowOffMain: Boolean = false,
+        run: () -> T
+    ): T {
         if (!allowOffMain)
             checkServerThread()
         try {
@@ -1047,32 +1090,32 @@ internal open class NovaBlock(
         return lazyFallback()
     }
     //</editor-fold>
-    
+
     override fun toString(): String = key.asString()
-    
+
     companion object {
-        
+
         // hack to make properties available in createBlockStateDefinition 
         // (called from super constructor, where a field wouldn't be initialized yet)
         val STATE_PROPERTIES: ScopedValue<List<BlockStateProperty<*>>> = ScopedValue.newInstance()
-        
+
         @InternalInit(stage = PRE_WORLD)
         private fun initCaches() {
             val remainingStates = ArrayList<NmsBlockState>()
-            
+
             for (block in BuiltInRegistries.BLOCK) {
                 if (block !is NovaBlock)
                     continue
-                
+
                 val states = block.stateDefinition.possibleStates.iterator()
                 if (states.hasNext())
                     states.next().initCache()
                 states.forEachRemaining(remainingStates::add)
             }
-            
+
             remainingStates.parallelStream().forEach(NmsBlockState::initCache)
         }
-        
+
     }
-    
+
 }

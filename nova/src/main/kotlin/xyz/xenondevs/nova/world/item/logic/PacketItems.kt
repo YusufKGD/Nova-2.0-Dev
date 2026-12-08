@@ -176,17 +176,17 @@ import com.mojang.datafixers.util.Pair as MojangPair
 import net.minecraft.world.item.ItemStack as MojangStack
 
 internal object PacketItems : PacketListener {
-    
+
     val SCROLLABLE_ITEM_HOLDER = BuiltInRegistries.ITEM.wrapAsHolder(Items.STRUCTURE_VOID)
     val ADVANCED_TOOLTIP_OVERRIDE = NamespacedKey("nova", "no_advanced_tooltip")
     val SCROLL_SUPPORT_MARKER = NamespacedKey("nova", "use_scrollable_item")
     const val SERVER_SIDE_COMPONENTS_TAG = "NovaServerSideComponents"
     const val SERVER_SIDE_ITEM_TYPE_TAG = "NovaServerSideType"
-    
+
     private val TOOLTIP_HIDDEN_DATA_COMPONENTS = BuiltInRegistries.DATA_COMPONENT_TYPE.filterTo(LinkedHashSet()) {
         it != DataComponents.BUNDLE_CONTENTS && it != DataComponents.LORE
     }
-    
+
     @InternalInit(
         stage = PRE_WORLD,
         runAfter = [ResourceGeneration.PreWorld::class]
@@ -194,10 +194,10 @@ internal object PacketItems : PacketListener {
     private fun init() {
         registerPacketListener()
     }
-    
+
     //<editor-fold desc="command packet", defaultstate="collapsed">
     private val commandNodeBuilder = object : ClientboundCommandsPacket.NodeBuilder<CommandSourceStack> {
-        
+
         private val AFFECTED_REGISTRY_KEYS = setOf(Registries.ITEM, Registries.BLOCK)
         private val ASK_SERVER_ID = Identifier.withDefaultNamespace("ask_server")
         private val EXECUTABLE_COMMAND = Command<CommandSourceStack> { 0 }
@@ -205,10 +205,10 @@ internal object PacketItems : PacketListener {
             override fun test(source: CommandSourceStack) = true
             override fun restricted() = true
         }
-        
+
         override fun createLiteral(id: String): ArgumentBuilder<CommandSourceStack, *> =
             LiteralArgumentBuilder.literal(id)
-        
+
         override fun createArgument(
             id: String,
             argumentType: ArgumentType<*>,
@@ -221,7 +221,7 @@ internal object PacketItems : PacketListener {
                 builder.suggests(SuggestionProviders.getProvider(clientSuggestionId))
             return builder
         }
-        
+
         override fun configure(
             input: ArgumentBuilder<CommandSourceStack, *>,
             executable: Boolean,
@@ -233,7 +233,7 @@ internal object PacketItems : PacketListener {
                 input.requires(RESTRICTED_REQUIREMENT)
             return input
         }
-        
+
         private fun ArgumentType<*>.requiresServerSuggestions(): Boolean = when (this) {
             is ResourceArgument<*> -> registryKey
             is ResourceKeyArgument<*> -> registryKey
@@ -242,21 +242,24 @@ internal object PacketItems : PacketListener {
             is ResourceSelectorArgument<*> -> registryKey
             else -> return false
         } in AFFECTED_REGISTRY_KEYS
-        
+
         private fun ArgumentType<*>.toClientSideArgumentType(): ArgumentType<*> = when (this) {
             is ResourceArgument<*> if registryKey in AFFECTED_REGISTRY_KEYS -> ResourceKeyArgument.key(registryKey)
-            is ResourceOrTagArgument<*> if registryKey in AFFECTED_REGISTRY_KEYS -> ResourceOrTagKeyArgument.resourceOrTagKey(registryKey)
+            is ResourceOrTagArgument<*> if registryKey in AFFECTED_REGISTRY_KEYS -> ResourceOrTagKeyArgument.resourceOrTagKey(
+                registryKey
+            )
+
             else -> this
         }
     }
-    
+
     @PacketHandler
     private fun handleCommands(event: ClientboundCommandsPacketEvent) {
         val root = event.packet.getRoot(PaperCommands.INSTANCE.buildContext, commandNodeBuilder)
         event.packet = ClientboundCommandsPacket(root, Commands.COMMAND_NODE_INSPECTOR)
     }
     //</editor-fold>
-    
+
     //<editor-fold desc="chat component packets", defaultstate="collapsed">
     @PacketHandler
     private fun handleCommandSuggestions(event: ClientboundCommandSuggestionsPacketEvent) {
@@ -267,127 +270,132 @@ internal object PacketItems : PacketListener {
             )
         }
     }
-    
+
     @PacketHandler
     private fun handleSystemChat(event: ClientboundSystemChatPacketEvent) {
         event.content = getClientSideComponent(event.player, event.content)
     }
-    
+
     @PacketHandler
     private fun handleDisguisedChat(event: ClientboundDisguisedChatPacketEvent) {
         event.message = getClientSideComponent(event.player, event.message)
         event.chatType = event.chatType.mapComponents(event.player)
     }
-    
+
     @PacketHandler
     private fun handlePlayerChat(event: ClientboundPlayerChatPacketEvent) {
         event.unsignedContent = event.unsignedContent.map { getClientSideComponent(event.player, it) }
         event.chatType = event.chatType.mapComponents(event.player)
     }
-    
+
     @PacketHandler
     private fun handleOpenScreen(event: ClientboundOpenScreenPacketEvent) {
         event.title = getClientSideComponent(event.player, event.title)
     }
-    
+
     @PacketHandler
     private fun handlePlayerCombatKill(event: ClientboundPlayerCombatKillPacketEvent) {
         event.message = getClientSideComponent(event.player, event.message)
     }
-    
+
     @PacketHandler
     private fun handleServerData(event: ClientboundServerDataPacketEvent) {
         event.motd = getClientSideComponent(event.player, event.motd)
     }
-    
+
     @PacketHandler
     private fun handleActionBar(event: ClientboundSetActionBarTextPacketEvent) {
         event.text = getClientSideComponent(event.player, event.text)
     }
-    
+
     @PacketHandler
     private fun handleTitle(event: ClientboundSetTitleTextPacketEvent) {
         event.text = getClientSideComponent(event.player, event.text)
     }
-    
+
     @PacketHandler
     private fun handleSubtitle(event: ClientboundSetSubtitleTextPacketEvent) {
         event.text = getClientSideComponent(event.player, event.text)
     }
-    
+
     @PacketHandler
     private fun handleScore(event: ClientboundSetScorePacketEvent) {
         event.display = event.display.map { getClientSideComponent(event.player, it) }
     }
-    
+
     @PacketHandler
     private fun handleTabList(event: ClientboundTabListPacketEvent) {
         event.header = getClientSideComponent(event.player, event.header)
         event.footer = getClientSideComponent(event.player, event.footer)
     }
-    
+
     @PacketHandler
     private fun handleTestInstanceStatus(event: ClientboundTestInstanceBlockStatusEvent) {
         event.status = getClientSideComponent(event.player, event.status)
     }
-    
+
     @PacketHandler
     private fun handleResourcePackPrompt(event: ClientboundResourcePackPushPacketEvent) {
         event.prompt = event.prompt.map { getClientSideComponent(null, it) }
     }
-    
+
     @PacketHandler
     private fun handleDisconnect(event: ClientboundDisconnectPacketEvent) {
         event.reason = getClientSideComponent(null, event.reason)
     }
-    
+
     @PacketHandler
     private fun handleLoginDisconnect(event: ClientboundLoginDisconnectPacketEvent) {
         event.reason = getClientSideComponent(null, event.reason)
     }
-    
+
     private fun ChatType.Bound.mapComponents(player: Player) =
         ChatType.Bound(
             chatType,
             getClientSideComponent(player, name),
             targetName.map { getClientSideComponent(player, it) }
         )
-    
+
     private fun getClientSideComponent(player: Player?, component: Component): Component {
         val result = getClientSideContents(player, component.contents)
             .setStyle(getClientSideStyle(player, component.style))
         component.siblings.forEach { result.append(getClientSideComponent(player, it)) }
         return result
     }
-    
-    private fun getClientSideContents(player: Player?, contents: ComponentContents): MutableComponent = when (contents) {
-        is TranslatableContents -> Component.translatableWithFallback(
-            contents.key,
-            contents.fallback,
-            *contents.args.map { if (it is Component) getClientSideComponent(player, it) else it }.toTypedArray()
-        )
-        
-        is SelectorContents -> MutableComponent.create(SelectorContents(
-            contents.selector,
-            contents.separator.map { getClientSideComponent(player, it) }
-        ))
-        
-        is NbtContents -> MutableComponent.create(NbtContents(
-            contents.nbtPath,
-            contents.interpreting,
-            contents.plain,
-            contents.separator.map { getClientSideComponent(player, it) },
-            contents.dataSource
-        ))
-        
-        is ObjectContents -> MutableComponent.create(ObjectContents(
-            contents.contents,
-            contents.fallback.map { getClientSideComponent(player, it) }
-        ))
-        
-        else -> MutableComponent.create(contents)
-    }
-    
+
+    private fun getClientSideContents(player: Player?, contents: ComponentContents): MutableComponent =
+        when (contents) {
+            is TranslatableContents -> Component.translatableWithFallback(
+                contents.key,
+                contents.fallback,
+                *contents.args.map { if (it is Component) getClientSideComponent(player, it) else it }.toTypedArray()
+            )
+
+            is SelectorContents -> MutableComponent.create(
+                SelectorContents(
+                contents.selector,
+                contents.separator.map { getClientSideComponent(player, it) }
+            ))
+
+            is NbtContents -> MutableComponent.create(
+                NbtContents(
+                    contents.nbtPath,
+                    contents.interpreting,
+                    contents.plain,
+                    contents.separator.map { getClientSideComponent(player, it) },
+                    contents.dataSource
+                )
+            )
+
+            is ObjectContents -> MutableComponent.create(
+                ObjectContents(
+                contents.contents,
+                contents.fallback.map { getClientSideComponent(player, it) }
+            ))
+
+            else -> MutableComponent.create(contents)
+        }
+
     private fun getClientSideStyle(player: Player?, style: Style): Style {
         val hoverEvent = when (val hover = style.hoverEvent) {
             is HoverEvent.ShowText -> HoverEvent.ShowText(getClientSideComponent(player, hover.value))
@@ -396,71 +404,80 @@ internal object PacketItems : PacketListener {
         }
         return style.withHoverEvent(hoverEvent)
     }
-    
-    private fun getClientSideItem(player: Player?, template: ItemStackTemplate): ItemStackTemplate {
-        val stack = getClientSideStack(player, template.create(), false)
+
+    private fun getClientSideItem(
+        player: Player?,
+        template: ItemStackTemplate,
+        storeServerSideTag: Boolean = false
+    ): ItemStackTemplate {
+        val stack = getClientSideStack(player, template.create(), storeServerSideTag)
         return ItemStackTemplate.fromNonEmptyStack(stack)
     }
-    
+
     @PacketHandler
     private fun handleLevelParticles(event: ClientboundLevelParticlesPacketEvent) {
         val particle = event.particle
         if (particle is ItemParticleOption)
             event.particle = ItemParticleOption(particle.type, getClientSideItem(event.player, particle.item))
     }
-    
+
     @PacketHandler
     private fun handleShowDialog(event: ClientboundShowDialogPacketEvent) {
         event.dialog = getClientSideDialogHolder(null, event.dialog, Collections.newSetFromMap(IdentityHashMap()))
     }
-    
-    private fun getClientSideDialogHolder(player: Player?, holder: Holder<Dialog>, visiting: MutableSet<Dialog>): Holder<Dialog> {
+
+    private fun getClientSideDialogHolder(
+        player: Player?,
+        holder: Holder<Dialog>,
+        visiting: MutableSet<Dialog>
+    ): Holder<Dialog> {
         val dialog = holder.value()
         if (!visiting.add(dialog))
             return holder
-        
+
         val rewritten = getClientSideDialog(player, dialog, visiting)
         visiting.remove(dialog)
         return Holder.direct(rewritten)
     }
-    
-    private fun getClientSideDialog(player: Player?, dialog: Dialog, visiting: MutableSet<Dialog>): Dialog = when (dialog) {
-        is ConfirmationDialog -> ConfirmationDialog(
-            getClientSideCommonDialogData(player, dialog.common),
-            getClientSideActionButton(player, dialog.yesButton),
-            getClientSideActionButton(player, dialog.noButton)
-        )
-        
-        is DialogListDialog -> DialogListDialog(
-            getClientSideCommonDialogData(player, dialog.common),
-            HolderSet.direct(dialog.dialogs.map { getClientSideDialogHolder(player, it, visiting) }),
-            dialog.exitAction.map { getClientSideActionButton(player, it) },
-            dialog.columns,
-            dialog.buttonWidth
-        )
-        
-        is MultiActionDialog -> MultiActionDialog(
-            getClientSideCommonDialogData(player, dialog.common),
-            dialog.actions.map { getClientSideActionButton(player, it) },
-            dialog.exitAction.map { getClientSideActionButton(player, it) },
-            dialog.columns
-        )
-        
-        is NoticeDialog -> NoticeDialog(
-            getClientSideCommonDialogData(player, dialog.common),
-            getClientSideActionButton(player, dialog.action)
-        )
-        
-        is ServerLinksDialog -> ServerLinksDialog(
-            getClientSideCommonDialogData(player, dialog.common),
-            dialog.exitAction.map { getClientSideActionButton(player, it) },
-            dialog.columns,
-            dialog.buttonWidth
-        )
-        
-        else -> dialog
-    }
-    
+
+    private fun getClientSideDialog(player: Player?, dialog: Dialog, visiting: MutableSet<Dialog>): Dialog =
+        when (dialog) {
+            is ConfirmationDialog -> ConfirmationDialog(
+                getClientSideCommonDialogData(player, dialog.common),
+                getClientSideActionButton(player, dialog.yesButton),
+                getClientSideActionButton(player, dialog.noButton)
+            )
+
+            is DialogListDialog -> DialogListDialog(
+                getClientSideCommonDialogData(player, dialog.common),
+                HolderSet.direct(dialog.dialogs.map { getClientSideDialogHolder(player, it, visiting) }),
+                dialog.exitAction.map { getClientSideActionButton(player, it) },
+                dialog.columns,
+                dialog.buttonWidth
+            )
+
+            is MultiActionDialog -> MultiActionDialog(
+                getClientSideCommonDialogData(player, dialog.common),
+                dialog.actions.map { getClientSideActionButton(player, it) },
+                dialog.exitAction.map { getClientSideActionButton(player, it) },
+                dialog.columns
+            )
+
+            is NoticeDialog -> NoticeDialog(
+                getClientSideCommonDialogData(player, dialog.common),
+                getClientSideActionButton(player, dialog.action)
+            )
+
+            is ServerLinksDialog -> ServerLinksDialog(
+                getClientSideCommonDialogData(player, dialog.common),
+                dialog.exitAction.map { getClientSideActionButton(player, it) },
+                dialog.columns,
+                dialog.buttonWidth
+            )
+
+            else -> dialog
+        }
+
     private fun getClientSideCommonDialogData(player: Player?, data: CommonDialogData) = CommonDialogData(
         getClientSideComponent(player, data.title),
         data.externalTitle.map { getClientSideComponent(player, it) },
@@ -470,7 +487,7 @@ internal object PacketItems : PacketListener {
         data.body.map { getClientSideDialogBody(player, it) },
         data.inputs.map { getClientSideInput(player, it) }
     )
-    
+
     private fun getClientSideDialogBody(player: Player?, body: DialogBody): DialogBody = when (body) {
         is ItemBody -> ItemBody(
             getClientSideItem(player, body.item),
@@ -480,18 +497,19 @@ internal object PacketItems : PacketListener {
             body.width,
             body.height
         )
-        
+
         is PlainMessage -> getClientSidePlainMessage(player, body)
         else -> body
     }
-    
+
     private fun getClientSidePlainMessage(player: Player?, message: PlainMessage) = PlainMessage(
         getClientSideComponent(player, message.contents),
         message.width
     )
-    
-    private fun getClientSideInput(player: Player?, input: Input) = Input(input.key, getClientSideInputControl(player, input.control))
-    
+
+    private fun getClientSideInput(player: Player?, input: Input) =
+        Input(input.key, getClientSideInputControl(player, input.control))
+
     private fun getClientSideInputControl(player: Player?, control: InputControl): InputControl = when (control) {
         is BooleanInput -> BooleanInput(
             getClientSideComponent(player, control.label),
@@ -499,14 +517,14 @@ internal object PacketItems : PacketListener {
             control.onTrue,
             control.onFalse
         )
-        
+
         is NumberRangeInput -> NumberRangeInput(
             control.width,
             getClientSideComponent(player, control.label),
             control.labelFormat,
             control.rangeInfo
         )
-        
+
         is SingleOptionInput -> SingleOptionInput(
             control.width,
             control.entries.map { entry ->
@@ -519,7 +537,7 @@ internal object PacketItems : PacketListener {
             getClientSideComponent(player, control.label),
             control.labelVisible
         )
-        
+
         is TextInput -> TextInput(
             control.width,
             getClientSideComponent(player, control.label),
@@ -528,10 +546,10 @@ internal object PacketItems : PacketListener {
             control.maxLength,
             control.multiline
         )
-        
+
         else -> control
     }
-    
+
     private fun getClientSideActionButton(player: Player?, button: ActionButton) = ActionButton(
         CommonButtonData(
             getClientSideComponent(player, button.button.label),
@@ -541,7 +559,7 @@ internal object PacketItems : PacketListener {
         button.action
     )
     //</editor-fold>
-    
+
     //<editor-fold desc="block packets", defaultstate="collapsed">
     @Suppress("DEPRECATION")
     @PacketHandler
@@ -550,7 +568,7 @@ internal object PacketItems : PacketListener {
             event.isCancelled = true
     }
     //</editor-fold>
-    
+
     //<editor-fold desc="item packets", defaultstate="collapsed">
     @PacketHandler
     private fun handleSetContentPacket(event: ClientboundContainerSetContentPacketEvent) {
@@ -558,22 +576,22 @@ internal object PacketItems : PacketListener {
         event.items = event.items.map { getClientSideStack(player, it) }
         event.carriedItem = getClientSideStack(player, event.carriedItem)
     }
-    
+
     @PacketHandler
     private fun handleSetSlotPacket(event: ClientboundContainerSetSlotPacketEvent) {
         event.item = getClientSideStack(event.player, event.item)
     }
-    
+
     @PacketHandler
     private fun handleSetCursorPacket(event: ClientboundSetCursorItemPacketEvent) {
         event.contents = getClientSideStack(event.player, event.contents.copy())
     }
-    
+
     @PacketHandler
     private fun handleSetPlayerInventory(event: ClientboundSetPlayerInventoryPacketEvent) {
         event.contents = getClientSideStack(event.player, event.contents)
     }
-    
+
     @PacketHandler
     private fun handleEntityData(event: ClientboundSetEntityDataPacketEvent) {
         val oldItems = event.packedItems
@@ -592,12 +610,12 @@ internal object PacketItems : PacketListener {
         }
         event.packedItems = newItems
     }
-    
+
     @PacketHandler
     private fun handleSetEquipment(event: ClientboundSetEquipmentPacketEvent) {
         val player = event.player
         val slots = ArrayList(event.slots).also { event.slots = it }
-        
+
         for ([i, pair] in slots.withIndex()) {
             slots[i] = MojangPair(
                 pair.first,
@@ -605,7 +623,7 @@ internal object PacketItems : PacketListener {
             )
         }
     }
-    
+
     @PacketHandler
     private fun handleClick(event: ServerboundContainerClickPacketEvent) {
         val playerId = event.player.uniqueId
@@ -614,12 +632,12 @@ internal object PacketItems : PacketListener {
         }
         event.carriedItem = stackHashMappings.getIfPresent(event.carriedItem.toCacheKey(playerId)) ?: event.carriedItem
     }
-    
+
     @PacketHandler
     private fun handleCreativeSetItem(event: ServerboundSetCreativeModeSlotPacketEvent) {
         event.itemStack = getServerSideStack(event.itemStack)
     }
-    
+
     @PacketHandler
     private fun handleRecipeBookAdd(event: ClientboundRecipeBookAddPacketEvent) {
         event.entries = event.entries.map { entry ->
@@ -637,12 +655,12 @@ internal object PacketItems : PacketListener {
             )
         }
     }
-    
+
     @PacketHandler
     private fun handlePlaceGhostRecipe(event: ClientboundPlaceGhostRecipePacketEvent) {
         event.recipeDisplay = getClientSideRecipeDisplay(event.player, event.recipeDisplay)
     }
-    
+
     @PacketHandler
     private fun handleMerchantOffers(event: ClientboundMerchantOffersPacketEvent) {
         val newOffers = MerchantOffers()
@@ -667,10 +685,10 @@ internal object PacketItems : PacketListener {
                 offer.ignoreDiscounts
             )
         }
-        
+
         event.offers = newOffers
     }
-    
+
     @PacketHandler
     private fun handleRecipes(event: ClientboundUpdateRecipesPacketEvent) {
         event.stonecutterRecipes = SelectableRecipe.SingleInputSet(
@@ -685,36 +703,38 @@ internal object PacketItems : PacketListener {
             }
         )
     }
-    
+
     @PacketHandler
     private fun handleAdvancements(event: ClientboundUpdateAdvancementsPacketEvent) {
         event.added = event.added.map { (advancement, x, y) ->
-            ClientboundUpdateAdvancementsPacket.PositionedAdvancement(AdvancementHolder(
-                advancement.id,
-                Advancement(
-                    advancement.value.parent,
-                    advancement.value.display.map { display ->
-                        DisplayInfo(
-                            getClientSideStack(event.player, display.icon.create(), false).toTemplate()!!,
-                            getClientSideComponent(event.player, display.title),
-                            getClientSideComponent(event.player, display.description),
-                            display.background,
-                            display.type,
-                            display.showToast,
-                            display.announceToChat,
-                            display.hidden
-                        )
-                    },
-                    advancement.value.rewards,
-                    advancement.value.criteria,
-                    advancement.value.requirements,
-                    advancement.value.sendsTelemetryEvent,
-                    advancement.value.name
-                )
-            ), x, y)
+            ClientboundUpdateAdvancementsPacket.PositionedAdvancement(
+                AdvancementHolder(
+                    advancement.id,
+                    Advancement(
+                        advancement.value.parent,
+                        advancement.value.display.map { display ->
+                            DisplayInfo(
+                                getClientSideStack(event.player, display.icon.create(), false).toTemplate()!!,
+                                getClientSideComponent(event.player, display.title),
+                                getClientSideComponent(event.player, display.description),
+                                display.background,
+                                display.type,
+                                display.showToast,
+                                display.announceToChat,
+                                display.hidden
+                            )
+                        },
+                        advancement.value.rewards,
+                        advancement.value.criteria,
+                        advancement.value.requirements,
+                        advancement.value.sendsTelemetryEvent,
+                        advancement.value.name
+                    )
+                ), x, y
+            )
         }
     }
-    
+
     @PacketHandler
     private fun handleRegistryData(event: ClientboundUpdateTagsPacketEvent) {
         // removes nova items from tags
@@ -722,19 +742,19 @@ internal object PacketItems : PacketListener {
         event.tags = event.tags.mapValues { [key, payloads] ->
             if (key != Registries.ITEM)
                 return@mapValues payloads
-            
+
             val tags = payloads
                 .resolve(REGISTRY_ACCESS.lookupOrThrow(Registries.ITEM))
                 .tags()
                 .toMutableMap()
-            
+
             tags.compute(ItemTags.BUNDLES) { _, previousTagValues ->
                 buildList {
                     addAll(previousTagValues ?: emptyList())
                     add(SCROLLABLE_ITEM_HOLDER)
                 }
             }
-            
+
             val serialized = tags.entries.associate { [tagKey, tagValues] ->
                 val registry = REGISTRY_ACCESS.lookupOrThrow(tagKey.registry())
                 tagKey.location() to IntArrayList(tagValues.size).apply {
@@ -745,16 +765,19 @@ internal object PacketItems : PacketListener {
                     }
                 }
             }
-            
+
             TagNetworkSerialization.NetworkPayload(serialized)
         }
     }
     //</editor-fold>
-    
+
     //<editor-fold desc="server-side recipe -> client-side recipe">
-    private fun getClientSideIngredientList(player: Player, optList: Optional<List<Ingredient>>): Optional<List<Ingredient>> =
+    private fun getClientSideIngredientList(
+        player: Player,
+        optList: Optional<List<Ingredient>>
+    ): Optional<List<Ingredient>> =
         optList.map { ingredientList -> ingredientList.map { getClientSideIngredient(player, it) } }
-    
+
     private fun getClientSideIngredient(player: Player, ingredient: Ingredient): Ingredient {
         val itemStacks = ingredient.itemStacks()
         if (itemStacks != null) {
@@ -763,7 +786,7 @@ internal object PacketItems : PacketListener {
             return ingredient
         }
     }
-    
+
     private fun getClientSideRecipeDisplay(player: Player, display: RecipeDisplay): RecipeDisplay = when (display) {
         is FurnaceRecipeDisplay -> FurnaceRecipeDisplay(
             getClientSideSlotDisplay(player, display.ingredient),
@@ -773,20 +796,20 @@ internal object PacketItems : PacketListener {
             display.duration,
             display.experience
         )
-        
+
         is ShapedCraftingRecipeDisplay -> ShapedCraftingRecipeDisplay(
             display.width, display.height,
             display.ingredients.map { getClientSideSlotDisplay(player, it) },
             getClientSideSlotDisplay(player, display.result),
             getClientSideSlotDisplay(player, display.craftingStation)
         )
-        
+
         is ShapelessCraftingRecipeDisplay -> ShapelessCraftingRecipeDisplay(
             display.ingredients.map { getClientSideSlotDisplay(player, it) },
             getClientSideSlotDisplay(player, display.result),
             getClientSideSlotDisplay(player, display.craftingStation)
         )
-        
+
         is SmithingRecipeDisplay -> SmithingRecipeDisplay(
             getClientSideSlotDisplay(player, display.template),
             getClientSideSlotDisplay(player, display.base),
@@ -794,142 +817,160 @@ internal object PacketItems : PacketListener {
             getClientSideSlotDisplay(player, display.result),
             getClientSideSlotDisplay(player, display.craftingStation)
         )
-        
+
         is StonecutterRecipeDisplay -> StonecutterRecipeDisplay(
             getClientSideSlotDisplay(player, display.input),
             getClientSideSlotDisplay(player, display.result),
             getClientSideSlotDisplay(player, display.craftingStation)
         )
-        
+
         else -> {
             LOGGER.warn("Unknown recipe display type: ${display.javaClass}")
             display
         }
     }
-    
+
     private fun getClientSideSlotDisplay(player: Player, display: SlotDisplay): SlotDisplay = when (display) {
         is SlotDisplay.Composite -> SlotDisplay.Composite(
             display.contents.map { getClientSideSlotDisplay(player, it) }
         )
-        
+
         is SlotDisplay.ItemStackSlotDisplay -> SlotDisplay.ItemStackSlotDisplay(
             ItemStackTemplate.fromNonEmptyStack(getClientSideStack(player, display.stack.create(), false))
         )
-        
+
         is SlotDisplay.SmithingTrimDemoSlotDisplay -> SlotDisplay.SmithingTrimDemoSlotDisplay(
             getClientSideSlotDisplay(player, display.base),
             getClientSideSlotDisplay(player, display.material),
             display.pattern
         )
-        
+
         is SlotDisplay.WithRemainder -> SlotDisplay.WithRemainder(
             getClientSideSlotDisplay(player, display.input),
             getClientSideSlotDisplay(player, display.remainder)
         )
-        
+
         is SlotDisplay.WithAnyPotion -> SlotDisplay.WithAnyPotion(
             getClientSideSlotDisplay(player, display.display)
         )
-        
+
         is SlotDisplay.OnlyWithComponent -> SlotDisplay.OnlyWithComponent(
             getClientSideSlotDisplay(player, display.source),
             display.component
         )
-        
+
         is SlotDisplay.DyedSlotDemo -> SlotDisplay.DyedSlotDemo(
             getClientSideSlotDisplay(player, display.dye),
             getClientSideSlotDisplay(player, display.target),
         )
-        
+
         is SlotDisplay.AnyFuel,
         is SlotDisplay.Empty,
         is SlotDisplay.ItemSlotDisplay,
         is SlotDisplay.TagSlotDisplay -> display
-        
+
         else -> {
             LOGGER.warn("Unknown slot display type: ${display.javaClass}")
             display
         }
     }
     //</editor-fold>
-    
+
     //<editor-fold desc="server-side stack -> client-side stack", defaultstate="collapsed">
-    fun getClientSideStack(player: Player?, serverSideStack: MojangStack, storeServerSideTag: Boolean = true): MojangStack {
+    fun getClientSideStack(
+        player: Player?,
+        serverSideStack: MojangStack,
+        storeServerSideTag: Boolean = true
+    ): MojangStack {
         if (serverSideStack.isEmpty)
             return MojangStack.EMPTY
-        
+
         val severSideType = serverSideStack.typeHolder()
         val novaItem = serverSideStack.novaItem
-        
+
         // client-side item stack copy
         val clientSideType: Holder<Item>
-        if (serverSideStack.asBukkitMirror().persistentDataContainer.get(SCROLL_SUPPORT_MARKER, PersistentDataType.BOOLEAN) == true) {
+        if (serverSideStack.asBukkitMirror().persistentDataContainer.get(
+                SCROLL_SUPPORT_MARKER,
+                PersistentDataType.BOOLEAN
+            ) == true
+        ) {
             clientSideType = SCROLLABLE_ITEM_HOLDER
         } else if (novaItem != null) {
-            clientSideType = novaItem.modifyClientSideItemType(player, serverSideStack.asBukkitCopy(), ItemType.SHULKER_SHELL).nmsItem.builtInRegistryHolder()
+            clientSideType = novaItem.modifyClientSideItemType(
+                player,
+                serverSideStack.asBukkitCopy(),
+                ItemType.SHULKER_SHELL
+            ).nmsItem.builtInRegistryHolder()
         } else {
             clientSideType = severSideType
         }
-        
+
         var clientSideStack = MojangStack(
             clientSideType, serverSideStack.count,
             buildClientSideDataComponentsPatch(severSideType, clientSideType, serverSideStack.componentsPatch)
         )
-        
+
         // customization through item behaviors
         if (novaItem != null) {
-            clientSideStack = novaItem.modifyClientSideStack(player, serverSideStack.asBukkitCopy(), clientSideStack.asBukkitMirror()).unwrap()
+            clientSideStack =
+                novaItem.modifyClientSideStack(player, serverSideStack.asBukkitCopy(), clientSideStack.asBukkitMirror())
+                    .unwrap()
         }
-        
-        fixNestedStacks(player, clientSideStack)
-        
+
+        fixNestedStacks(player, clientSideStack, storeServerSideTag)
+
         // generate tooltip server-side and apply as lore
         // we do not want data component modifications done by item behaviors in modifyClientSideStack
         // to be reflected in the tooltip, except for the item lore itself
         val itemStackToGenerateTooltipOf = serverSideStack.copy()
         itemStackToGenerateTooltipOf.set(DataComponents.LORE, clientSideStack.get(DataComponents.LORE))
         applyServerSideTooltip(clientSideStack, generateTooltipLore(player, itemStackToGenerateTooltipOf))
-        
+
         // save server-side nbt data (for creative mode)
         // this also drops existing custom data, which is ignored by the client anyway
         if (storeServerSideTag)
             storeServerSideTag(clientSideStack, serverSideStack)
-        
+
         if (player != null) {
             stackHashMappings.put(
                 HashedStack.create(clientSideStack, HASH_GENERATOR).toCacheKey(player.uniqueId),
                 HashedStack.create(serverSideStack, HASH_GENERATOR)
             )
         }
-        
+
         return clientSideStack
     }
-    
-    private fun buildClientSideDataComponentsPatch(server: Holder<Item>, client: Holder<Item>, patch: DataComponentPatch): DataComponentPatch {
+
+    private fun buildClientSideDataComponentsPatch(
+        server: Holder<Item>,
+        client: Holder<Item>,
+        patch: DataComponentPatch
+    ): DataComponentPatch {
         val builder = DataComponentPatch.builder()
-        
+
         // remove client-side default base components
         for (vanillaBase in client.components()) {
             builder.remove(vanillaBase.type)
         }
-        
+
         // add server-side default base components
         mergeIntoClientSidePatch(builder, server.components())
         // add item stack patch components
         mergeIntoClientSidePatch(builder, patch)
-        
+
         return builder.build()
     }
-    
+
     private fun mergeIntoClientSidePatch(builder: DataComponentPatch.Builder, base: DataComponentMap) {
         for (customBase in base) {
             if (isIrrelevantClientSideComponent(customBase.type))
                 continue
-            
+
             builder.set(customBase)
         }
     }
-    
+
     private fun mergeIntoClientSidePatch(builder: DataComponentPatch.Builder, patch: DataComponentPatch) {
         val (added, removed) = patch.split()
         for (component in added) {
@@ -943,22 +984,29 @@ internal object PacketItems : PacketListener {
             }
         }
     }
-    
+
     private fun isIrrelevantClientSideComponent(type: DataComponentType<*>): Boolean {
         return type == DataComponents.CUSTOM_DATA || type == DataComponents.BLOCK_ENTITY_DATA
     }
-    
-    private fun fixNestedStacks(player: Player?, itemStack: MojangStack): Boolean {
+
+    private fun fixNestedStacks(player: Player?, itemStack: MojangStack, storeServerSideTag: Boolean): Boolean {
         var modified = false
-        
+
         itemStack.get(DataComponents.BUNDLE_CONTENTS)?.let { contents ->
+            val converted = BundleContents(contents.items().map { getClientSideItem(player, it, storeServerSideTag) })
+            val selectedIndex = contents.selectedItemIndex
+            val result = if (selectedIndex >= 0) {
+                converted.asMutable().apply { toggleSelectedItem(selectedIndex) }.toImmutable()
+            } else {
+                converted
+            }
             itemStack.set(
                 DataComponents.BUNDLE_CONTENTS,
-                BundleContents(contents.items().map { getClientSideItem(player, it) })
+                result
             )
             modified = true
         }
-        
+
         itemStack.get(DataComponents.CHARGED_PROJECTILES)?.let { projectiles ->
             itemStack.set(
                 DataComponents.CHARGED_PROJECTILES,
@@ -966,7 +1014,7 @@ internal object PacketItems : PacketListener {
             )
             modified = true
         }
-        
+
         itemStack.get(DataComponents.CONTAINER)?.let { contents ->
             itemStack.set(
                 DataComponents.CONTAINER,
@@ -978,7 +1026,7 @@ internal object PacketItems : PacketListener {
             )
             modified = true
         }
-        
+
         itemStack.get(DataComponents.USE_REMAINDER)?.let { remainder ->
             itemStack.set(
                 DataComponents.USE_REMAINDER,
@@ -986,10 +1034,10 @@ internal object PacketItems : PacketListener {
             )
             modified = true
         }
-        
+
         return modified
     }
-    
+
     //<editor-fold desc="tooltip", defaultstate="collapsed">
     private fun applyServerSideTooltip(itemStack: ItemStack, tooltip: List<Component>) {
         val lore = tooltip.fold(ItemLore.EMPTY) { l, line ->
@@ -998,56 +1046,84 @@ internal object PacketItems : PacketListener {
         itemStack.set(DataComponents.LORE, lore)
         disableClientSideTooltip(itemStack)
     }
-    
+
     private fun generateTooltipLore(player: Player?, serverSideStack: MojangStack): List<Component> {
-        val isAdvanced = (serverSideStack.asBukkitMirror().persistentDataContainer.get(ADVANCED_TOOLTIP_OVERRIDE, PersistentDataType.BOOLEAN)
+        val isAdvanced = (serverSideStack.asBukkitMirror().persistentDataContainer.get(
+            ADVANCED_TOOLTIP_OVERRIDE,
+            PersistentDataType.BOOLEAN
+        )
             ?: (serverSideStack.novaItem?.isHidden != true && player?.let(AdvancedTooltips::get) == true))
-        
+
         val lore = serverSideStack.getTooltipLines(
             Item.TooltipContext.of(REGISTRY_ACCESS),
             player?.serverPlayer,
             if (isAdvanced) TooltipFlag.ADVANCED else TooltipFlag.NORMAL
         )
-        
+
         // entire tooltip is hidden
         if (lore.isEmpty())
             return emptyList()
-        
+
         lore.removeAt(0) // item name
-        
+
         return lore
     }
-    
+
     private fun disableClientSideTooltip(itemStack: MojangStack) {
-        itemStack.set(DataComponents.TOOLTIP_DISPLAY, TooltipDisplay(
-            itemStack.get(DataComponents.TOOLTIP_DISPLAY)?.hideTooltip == true,
-            TOOLTIP_HIDDEN_DATA_COMPONENTS
-        ))
+        itemStack.set(
+            DataComponents.TOOLTIP_DISPLAY, TooltipDisplay(
+                itemStack.get(DataComponents.TOOLTIP_DISPLAY)?.hideTooltip == true,
+                TOOLTIP_HIDDEN_DATA_COMPONENTS
+            )
+        )
     }
     //</editor-fold>
     //</editor-fold>
-    
+
     //<editor-fold desc="client-side stack -> server-side stack", defaultstate="collapsed">
     fun getServerSideStack(itemStack: MojangStack): MojangStack {
         val nbt = itemStack.unsafeCustomData
         val serverSideType = nbt
             ?.getStringOrNull(SERVER_SIDE_ITEM_TYPE_TAG)
             ?.let { BuiltInRegistries.ITEM.getOrNull(it) }
-            ?: return itemStack
-        val serverSideComponents = nbt
-            .getCompoundOrNull(SERVER_SIDE_COMPONENTS_TAG)
-            ?.let(::decodeComponents)
-            ?: return itemStack
-        return MojangStack(serverSideType, itemStack.count, serverSideComponents)
+        val serverSideComponents = if (serverSideType != null) {
+            nbt.getCompoundOrNull(SERVER_SIDE_COMPONENTS_TAG)
+                ?.let(::decodeComponents)
+        } else {
+            null
+        }
+        val restored = if (serverSideType != null && serverSideComponents != null) {
+            MojangStack(serverSideType, itemStack.count, serverSideComponents)
+        } else {
+            itemStack
+        }
+
+        // Preserve client-modified bundle contents (e.g. Creative mode edits) while restoring nested Nova items
+        itemStack.get(DataComponents.BUNDLE_CONTENTS)?.let { clientContents ->
+            if (restored.has(DataComponents.BUNDLE_CONTENTS)) {
+                val restoredItems = clientContents.items().map { template ->
+                    ItemStackTemplate.fromNonEmptyStack(getServerSideStack(template.create()))
+                }
+                val base = BundleContents(restoredItems)
+                val selectedIndex = clientContents.selectedItemIndex
+                val restoredContents = if (selectedIndex >= 0) {
+                    base.asMutable().apply { toggleSelectedItem(selectedIndex) }.toImmutable()
+                } else {
+                    base
+                }
+                restored.set(DataComponents.BUNDLE_CONTENTS, restoredContents)
+            }
+        }
+        return restored
     }
     //</editor-fold>
-    
+
     //<editor-fold desc="hashed stack caching", defaultstate="collapsed">
     // HashedStack does not have proper equals/hashCode as internal collections are (sometimes) identity-based
     private sealed interface HashedStackKey {
-        
+
         data object Empty : HashedStackKey
-        
+
         data class ActualItem(
             val playerUuid: UUID,
             val item: Holder<Item>,
@@ -1056,24 +1132,24 @@ internal object PacketItems : PacketListener {
             val removedComponents: ReferenceSet<DataComponentType<*>>
         ) : HashedStackKey
     }
-    
+
     private val stackHashMappings = Caffeine.newBuilder()
         .expireAfterAccess(5, TimeUnit.MINUTES)
         .build<HashedStackKey, HashedStack>()
-    
+
     private val HASH_GENERATOR: HashedPatchMap.HashGenerator = object : HashedPatchMap.HashGenerator {
-        
+
         private val hashOps = RegistryOps.create<HashCode>(HashOps.CRC32C_INSTANCE, REGISTRY_ACCESS)
         private val cache: LoadingCache<TypedDataComponent<*>, Int> = Caffeine.newBuilder()
             .expireAfterAccess(5, TimeUnit.MINUTES)
             .build { it.encodeValue(hashOps).getOrThrow()!!.asInt() }
-        
+
         override fun apply(tdc: TypedDataComponent<*>): Int {
             return cache.get(tdc)
         }
-        
+
     }
-    
+
     private fun HashedStack.toCacheKey(playerUuid: UUID): HashedStackKey =
         when (this) {
             is HashedStack.ActualItem -> HashedStackKey.ActualItem(
@@ -1083,11 +1159,11 @@ internal object PacketItems : PacketListener {
                 Reference2IntOpenHashMap(components.addedComponents()),
                 ReferenceOpenHashSet(components.removedComponents())
             )
-            
+
             else -> HashedStackKey.Empty
         }
     //</editor-fold>
-    
+
     private fun storeServerSideTag(clientSide: MojangStack, serverSide: MojangStack) {
         clientSide.set(DataComponents.CUSTOM_DATA, CustomData.of(CompoundTag().apply {
             val type = serverSide.typeHolder().unwrapKey().getOrNull()?.identifier()?.toString()
@@ -1095,7 +1171,7 @@ internal object PacketItems : PacketListener {
             put(SERVER_SIDE_COMPONENTS_TAG, encodeComponents(serverSide))
         }))
     }
-    
+
     private fun encodeComponents(itemStack: MojangStack): Tag {
         val patch = itemStack.componentsPatch
         return DataComponentPatch.CODEC.encodeStart(
@@ -1103,12 +1179,14 @@ internal object PacketItems : PacketListener {
             patch
         ).getOrThrow()
     }
-    
+
     private fun decodeComponents(components: Tag): DataComponentPatch? {
-        return DataComponentPatch.CODEC.decode(Dynamic(
-            RegistryOps.create(NbtOps.INSTANCE, REGISTRY_ACCESS),
-            components
-        )).resultFirstOrNull()
+        return DataComponentPatch.CODEC.decode(
+            Dynamic(
+                RegistryOps.create(NbtOps.INSTANCE, REGISTRY_ACCESS),
+                components
+            )
+        ).resultFirstOrNull()
     }
-    
+
 }

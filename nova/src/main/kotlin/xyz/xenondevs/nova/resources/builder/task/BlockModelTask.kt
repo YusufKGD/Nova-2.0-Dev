@@ -5,6 +5,7 @@ package xyz.xenondevs.nova.resources.builder.task
 import net.minecraft.core.registries.BuiltInRegistries
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
+import org.joml.Matrix4d
 import org.joml.Matrix4f
 import xyz.xenondevs.commons.collections.flatMap
 import xyz.xenondevs.commons.provider.Provider
@@ -26,6 +27,9 @@ import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelLayout
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.ShapedBackingPool
 import xyz.xenondevs.nova.resources.builder.layout.item.ItemModelDefinitionBuilder
+import xyz.xenondevs.nova.resources.builder.model.BreakOverlayModelGenerator
+import xyz.xenondevs.nova.resources.builder.model.DisplayEntityModelAnalyzer
+import xyz.xenondevs.nova.resources.builder.model.Model
 import xyz.xenondevs.nova.resources.builder.model.ModelBuilder
 import xyz.xenondevs.nova.resources.builder.task.basepack.BasePacks
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
@@ -79,6 +83,7 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     private val itemModelContent by builder.getBuildDataLazily<ItemModelContent>()
     private val blockStateContent by builder.getBuildDataLazily<BlockStateContent>()
     private val soundOverridesContent by builder.getBuildDataLazily<SoundOverridesContent>()
+    private val resolveTextureOpacity by lazy { DisplayEntityModelAnalyzer.createOpacityResolver(builder) }
 
     override suspend fun run() {
         stolenFallbackProviders.clear()
@@ -212,12 +217,14 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                                     builder.logger.warn("No more block states for $blockState with layout $layout, falling back to display entity")
                                     if (layout.eraseFallbackVanillaModel)
                                         stolenFallbackProviders += layout.fallbackCollider
+                                    val [models, opaqueCube] = assignModelToItem(modelBuilder)
                                     val data = DisplayEntityBlockModelData(
                                         blockState[WATERLOGGED] == true,
-                                        assignModelToItem(modelBuilder),
+                                        models,
                                         layout.fallbackCollider,
                                         emptyList(),
-                                        emptyList()
+                                        emptyList(),
+                                        opaqueCube
                                     )
                                     lookup[blockState] = DisplayEntityBlockModelProvider(data)
                                     soundOverridesContent.useBlockData(data.colliderProvider)
@@ -241,12 +248,14 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                                     builder.logger.warn("No more block states for $blockState in categories $categories, falling back to display entity")
                                     if (fallbackCategory.eraseFallbackVanillaModel)
                                         stolenFallbackProviders += fallbackCategory.fallbackCollider
+                                    val [models, opaqueCube] = assignModelToItem(modelBuilder)
                                     val data = DisplayEntityBlockModelData(
                                         blockState[WATERLOGGED] == true,
-                                        assignModelToItem(modelBuilder),
+                                        models,
                                         fallbackCategory.fallbackCollider,
                                         emptyList(),
-                                        emptyList()
+                                        emptyList(),
+                                        opaqueCube
                                     )
                                     lookup[blockState] = DisplayEntityBlockModelProvider(data)
                                     soundOverridesContent.useBlockData(data.colliderProvider)
@@ -268,23 +277,27 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
                                         builder.logger.warn("No more block states for $blockState with layout $layout, falling back to display entity")
                                         if (layout.eraseFallbackVanillaModel)
                                             stolenFallbackProviders += layout.fallbackCollider
+                                        val [models, opaqueCube] = assignModelToItem(modelBuilder)
                                         val data = DisplayEntityBlockModelData(
                                             blockState[WATERLOGGED] == true,
-                                            assignModelToItem(modelBuilder),
+                                            models,
                                             layout.fallbackCollider,
                                             layout.extraColliderSelector(scope),
-                                            layout.extraHitboxSelector(scope)
+                                            layout.extraHitboxSelector(scope),
+                                            opaqueCube
                                         )
                                         lookup[blockState] = DisplayEntityBlockModelProvider(data)
                                         soundOverridesContent.useBlockData(data.colliderProvider)
                                     }
                                 } else {
+                                    val [models, opaqueCube] = assignModelToItem(modelBuilder)
                                     val data = DisplayEntityBlockModelData(
                                         blockState[WATERLOGGED] == true,
-                                        assignModelToItem(modelBuilder),
+                                        models,
                                         provider { layout.stateSelector(scope) },
                                         layout.extraColliderSelector(scope),
-                                        layout.extraHitboxSelector(scope)
+                                        layout.extraHitboxSelector(scope),
+                                        opaqueCube
                                     )
                                     lookup[blockState] = DisplayEntityBlockModelProvider(data)
                                     soundOverridesContent.useBlockData(data.colliderProvider)
@@ -301,16 +314,22 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
 
         // 3. Entity-backed blocks
         assignBlockModels<BlockModelLayout.EntityBacked> { blockState, layout, scope ->
-            val models = when (layout) {
+            val [models, opaqueCube] = when (layout) {
                 is BlockModelLayout.SimpleEntityBacked -> assignModelToItem(layout.modelSelector(scope))
-                is BlockModelLayout.ItemEntityBacked -> listOf(assignModelToItem(scope, layout.definitionConfigurator))
+                is BlockModelLayout.ItemEntityBacked -> listOf(
+                    assignModelToItem(
+                        scope,
+                        layout.definitionConfigurator
+                    )
+                ) to false
             }
             val data = DisplayEntityBlockModelData(
                 blockState[WATERLOGGED] == true,
                 models,
                 provider { layout.stateSelector(scope) },
                 layout.extraColliderSelector(scope),
-                layout.extraHitboxSelector(scope)
+                layout.extraHitboxSelector(scope),
+                opaqueCube
             )
             lookup[blockState] = DisplayEntityBlockModelProvider(data)
             soundOverridesContent.useBlockData(data.colliderProvider)
@@ -403,12 +422,14 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
 
             val colliderProvider = provider { layout.fallbackStateSelector(scope) }
             stolenFallbackProviders += colliderProvider
+            val [models, opaqueCube] = assignModelToItem(modelBuilder)
             val data = DisplayEntityBlockModelData(
                 blockState[WATERLOGGED] == true,
-                assignModelToItem(modelBuilder),
+                models,
                 colliderProvider,
                 layout.extraColliderSelector(scope),
-                layout.extraHitboxSelector(scope)
+                layout.extraHitboxSelector(scope),
+                opaqueCube
             )
             lookup[blockState] = DisplayEntityBlockModelProvider(data)
             soundOverridesContent.useBlockData(colliderProvider)
@@ -505,31 +526,60 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
         scope: BlockModelSelectorScope,
         configureDefinition: ItemModelDefinitionBuilder<BlockModelSelectorScope>.() -> Unit
     ): DisplayEntityBlockModelData.Model {
+        val referencedModels = ArrayList<Pair<Model, Matrix4d>>()
         val itemDefinition = ItemModelDefinitionBuilder(builder) { modelSelector ->
             val builder = modelSelector(scope)
-            val id = modelContent.getOrPutGenerated(builder.build(modelContent))
+            val built = builder.build(modelContent)
+            referencedModels += built to Matrix4d()
+            val id = modelContent.getOrPutGenerated(built)
             modelContent.rememberUsage(id)
             id
         }.apply(configureDefinition).build()
 
         val itemId = itemModelContent.getOrPutGenerated(itemDefinition)
-        return DisplayEntityBlockModelData.Model(itemId, Matrix4f())
+        val breakOverlay = BreakOverlayModelGenerator.createBreakOverlay(itemDefinition, modelContent, itemModelContent)
+        val bounds = DisplayEntityModelAnalyzer.computeBounds(referencedModels, modelContent::get)
+        return DisplayEntityBlockModelData.Model(
+            itemId,
+            Matrix4f(),
+            bounds.withinUnitBlock,
+            breakOverlay?.itemModel,
+            breakOverlay?.compensationScale ?: 1f,
+            bounds.cullingWidth,
+            bounds.cullingHeight
+        )
     }
 
     /**
      * Assigns the block models generated by [modelBuilder] to generated item definitions and returns
      * all display entity configurations required to display the given [modelBuilder] using an item display entity.
      */
-    private fun assignModelToItem(modelBuilder: ModelBuilder): List<DisplayEntityBlockModelData.Model> {
-        return modelBuilder.buildDisplayEntity(modelContent).map { [model, transform] ->
+    private fun assignModelToItem(modelBuilder: ModelBuilder): Pair<List<DisplayEntityBlockModelData.Model>, Boolean> {
+        val builtEntries = modelBuilder.buildDisplayEntity(modelContent).filterNot { [model, _] ->
+            model.parent == null && model.elements.isNullOrEmpty()
+        }
+        val models = builtEntries.map { [model, transform] ->
             val modelId = modelContent.getOrPutGenerated(model)
             modelContent.rememberUsage(modelId)
 
             val itemDef = ItemModelDefinition(ItemModel.Default(modelId))
             val itemId = itemModelContent.getOrPutGenerated(itemDef)
 
-            DisplayEntityBlockModelData.Model(itemId, Matrix4f(transform))
+            val bounds = DisplayEntityModelAnalyzer.computeBounds(model, transform, modelContent::get)
+            val breakOverlay = BreakOverlayModelGenerator.createBreakOverlay(model, modelContent, itemModelContent)
+            DisplayEntityBlockModelData.Model(
+                itemId,
+                Matrix4f(transform),
+                bounds.withinUnitBlock,
+                breakOverlay?.itemModel,
+                breakOverlay?.compensationScale ?: 1f,
+                bounds.cullingWidth,
+                bounds.cullingHeight
+            )
         }
+        val opaqueCube =
+            DisplayEntityModelAnalyzer.isOpaqueFullCube(builtEntries, modelContent::get, resolveTextureOpacity)
+        return models to opaqueCube
     }
 
     /**

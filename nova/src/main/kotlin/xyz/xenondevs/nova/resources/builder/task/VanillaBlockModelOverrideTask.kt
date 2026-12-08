@@ -15,6 +15,8 @@ import xyz.xenondevs.nova.resources.builder.data.ItemModel
 import xyz.xenondevs.nova.resources.builder.data.ItemModelDefinition
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockModelLayout
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
+import xyz.xenondevs.nova.resources.builder.model.BreakOverlayModelGenerator
+import xyz.xenondevs.nova.resources.builder.model.DisplayEntityModelAnalyzer
 import xyz.xenondevs.nova.resources.builder.model.Model
 import xyz.xenondevs.nova.resources.builder.model.ModelBuilder
 import xyz.xenondevs.nova.resources.lookup.ResourceLookups
@@ -38,6 +40,7 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
     private val blockStateContent by builder.getBuildDataLazily<BlockStateContent>()
     private val modelContent by builder.getBuildDataLazily<ModelContent>()
     private val itemModelContent by builder.getBuildDataLazily<ItemModelContent>()
+    private val resolveTextureOpacity by lazy { DisplayEntityModelAnalyzer.createOpacityResolver(builder) }
 
     override suspend fun run() {
         ResourceLookups.vanillaBlockModel = buildMap {
@@ -156,24 +159,38 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
                     rotateY(-variant.y.toDouble(), variant.uvLock)
             }
         }.reduceOrNull { builder, other -> builder.add(other) }
-        val models = if (modelBuilder != null) {
+        val builtEntries = if (modelBuilder != null) {
             val displayBuilder = if (variants.size > 1 || variants.first().uvLock)
                 ModelBuilder(modelBuilder.build(modelContent))
             else modelBuilder
-            displayBuilder.buildDisplayEntity(modelContent).map { [model, transform] ->
-                val modelId = modelContent.getOrPutGenerated(model)
-                modelContent.rememberUsage(modelId)
-                val itemId = itemModelContent.getOrPutGenerated(ItemModelDefinition(ItemModel.Default(modelId)))
-                DisplayEntityBlockModelData.Model(itemId, Matrix4f(transform))
-            }
+            displayBuilder.buildDisplayEntity(modelContent)
         } else []
+        val models = builtEntries.map { [model, transform] ->
+            val modelId = modelContent.getOrPutGenerated(model)
+            modelContent.rememberUsage(modelId)
+            val itemId = itemModelContent.getOrPutGenerated(ItemModelDefinition(ItemModel.Default(modelId)))
+            val bounds = DisplayEntityModelAnalyzer.computeBounds(model, transform, modelContent::get)
+            val breakOverlay = BreakOverlayModelGenerator.createBreakOverlay(model, modelContent, itemModelContent)
+            DisplayEntityBlockModelData.Model(
+                itemId,
+                Matrix4f(transform),
+                withinUnitBlock = bounds.withinUnitBlock,
+                breakOverlayModel = breakOverlay?.itemModel,
+                breakOverlayScale = breakOverlay?.compensationScale ?: 1f,
+                cullingWidth = bounds.cullingWidth,
+                cullingHeight = bounds.cullingHeight
+            )
+        }
+        val opaqueCube =
+            DisplayEntityModelAnalyzer.isOpaqueFullCube(builtEntries, modelContent::get, resolveTextureOpacity)
         DisplayEntityBlockModelProvider(
             DisplayEntityBlockModelData(
                 waterlogged = state.properties["waterlogged"] == "true",
                 models = models,
                 colliderProvider = provider(state.toBlockData()),
                 extraColliders = [],
-                extraHitboxes = []
+                extraHitboxes = [],
+                opaqueCube = opaqueCube
             )
         )
     }
@@ -186,13 +203,12 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
         definition: BlockStateDefinition,
         states: Set<ProtoBlockState>
     ) {
+        val hiddenModelId = modelContent.getOrPutGenerated(createHiddenModel())
+        modelContent.rememberUsage(hiddenModelId)
+        val hiddenModel = BlockStateDefinition.Model(hiddenModelId)
+
         val hiddenModels = LinkedHashMap<BlockStateDefinition.Variant, BlockStateDefinition.Model>()
         for ((properties) in states) {
-            // TODO: Make particles invisible & move server-side
-            val parent = definition.getModels(properties).firstOrNull()?.firstOrNull()?.model
-            val hiddenModel =
-                BlockStateDefinition.Model(modelContent.getOrPutGenerated(Model(parent = parent, elements = [])))
-            modelContent.rememberUsage(hiddenModel.model)
             hiddenModels[BlockStateDefinition.Variant(properties)] = hiddenModel
         }
         val allStates = blockType.nmsBlock.stateDefinition.possibleStates.map { it.toPropertyStringMap() }
@@ -201,6 +217,13 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
     }
 
     internal companion object {
+
+        private val EMPTY_PARTICLE_TEXTURE = Model.Texture("nova:block/empty")
+
+        internal fun createHiddenModel(): Model = Model(
+            textures = mapOf("particle" to EMPTY_PARTICLE_TEXTURE),
+            elements = []
+        )
 
         internal fun applyHiddenVariants(
             definition: BlockStateDefinition,

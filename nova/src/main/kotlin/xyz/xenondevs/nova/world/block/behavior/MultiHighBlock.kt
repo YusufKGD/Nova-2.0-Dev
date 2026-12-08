@@ -46,17 +46,17 @@ open class MultiHighBlock(
     val partProperty: IntProperty = IntProperty(Key.key("nova", "part"), 0 until height),
     private val replaceWithWaterIfWet: Boolean = false
 ) : BlockBehavior {
-    
+
     init {
         require(height >= 2) { "MultiHighBlock height must be at least 2 (got $height)" }
     }
-    
+
     private val minPart: Int = partProperty.values.min()
     private val maxPart: Int = partProperty.values.max()
-    
+
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = setOf(partProperty)
-    
+
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         val span = maxPart - minPart
         if (block.y + span >= block.world.maxHeight)
@@ -68,10 +68,14 @@ open class MultiHighBlock(
         }
         return true
     }
-    
-    override fun chooseBlockState(block: Block, state: NovaBlockState, ctx: ContextParamResolver<BlockPlace>): NovaBlockState =
+
+    override fun chooseBlockState(
+        block: Block,
+        state: NovaBlockState,
+        ctx: ContextParamResolver<BlockPlace>
+    ): NovaBlockState =
         state.clone().apply { this[partProperty] = minPart }
-    
+
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val part = state[partProperty] ?: return false
         if (part > minPart) {
@@ -81,7 +85,7 @@ open class MultiHighBlock(
         }
         return true
     }
-    
+
     override fun handlePlace(block: Block, state: NovaBlockState, ctx: Context<BlockPlace>) {
         if (state[partProperty] != minPart)
             return
@@ -91,7 +95,7 @@ open class MultiHighBlock(
             block.getRelative(0, offset, 0).setBlockData(segmentState, true)
         }
     }
-    
+
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
         val part = state[partProperty] ?: return
         val baseY = block.y - (part - minPart)
@@ -101,7 +105,12 @@ open class MultiHighBlock(
             val target = block.world.getBlockAt(block.x, baseY + (p - minPart), block.z)
             val targetData = target.blockData as? NovaBlockState ?: continue
             if (targetData.blockType == state.blockType && targetData[partProperty] == p) {
-                val replacement = if (replaceWithWaterIfWet && target.world.getFluidData(target.x, target.y, target.z).fluidType == Fluid.WATER) {
+                val replacement = if (replaceWithWaterIfWet && target.world.getFluidData(
+                        target.x,
+                        target.y,
+                        target.z
+                    ).fluidType == Fluid.WATER
+                ) {
                     Blocks.WATER.defaultBlockState()
                 } else {
                     Blocks.AIR.defaultBlockState()
@@ -110,7 +119,24 @@ open class MultiHighBlock(
             }
         }
     }
-    
+
+    override fun getLinkedBlocks(block: Block, state: NovaBlockState): List<Block> {
+        val part = state[partProperty] ?: return emptyList()
+        val baseY = block.y - (part - minPart)
+        val linked = ArrayList<Block>(maxPart - minPart + 1)
+        for (p in minPart..maxPart) {
+            val y = baseY + (p - minPart)
+            if (y < block.world.minHeight || y >= block.world.maxHeight)
+                continue
+            val target = block.world.getBlockAt(block.x, y, block.z)
+            val targetData = target.blockData as? NovaBlockState ?: continue
+            if (targetData.blockType == state.blockType && targetData[partProperty] == p) {
+                linked += target
+            }
+        }
+        return linked
+    }
+
     override fun updateStateOnNeighborChange(
         block: Block,
         state: NovaBlockState,
@@ -126,15 +152,22 @@ open class MultiHighBlock(
                 val above = neighborState as? NovaBlockState
                 above == null || above.blockType != state.blockType || above[partProperty] != part + 1
             }
+
             direction == BlockFace.DOWN && part > minPart -> {
                 val below = neighborState as? NovaBlockState
                 below == null || below.blockType != state.blockType || below[partProperty] != part - 1
             }
+
             else -> false
         }
         if (broken) {
             BlockUtils.playBreakEffects(state, block, null)
-            return if (replaceWithWaterIfWet && block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER) {
+            return if (replaceWithWaterIfWet && block.world.getFluidData(
+                    block.x,
+                    block.y,
+                    block.z
+                ).fluidType == Fluid.WATER
+            ) {
                 BlockType.WATER.createBlockData()
             } else {
                 BlockType.AIR.createBlockData()
@@ -142,12 +175,12 @@ open class MultiHighBlock(
         }
         return state
     }
-    
+
     companion object {
-        
+
         internal fun isValidPartIndex(part: Int, minPart: Int, maxPart: Int): Boolean =
             part in minPart..maxPart
-        
+
     }
-    
+
 }

@@ -9,6 +9,10 @@ import net.minecraft.core.registries.Registries
 import net.minecraft.resources.ResourceKey
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.item.Item
+import net.minecraft.world.entity.SlotAccess
+import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.inventory.ClickAction
+import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStackTemplate
 import net.minecraft.world.item.context.UseOnContext
 import net.minecraft.world.level.Level
@@ -16,9 +20,12 @@ import net.minecraft.world.phys.Vec3
 import org.bukkit.Location
 import org.bukkit.block.Block
 import org.bukkit.block.BlockType
+import org.bukkit.craftbukkit.damage.CraftDamageSource
+import org.bukkit.craftbukkit.damage.CraftDamageType
 import org.bukkit.craftbukkit.inventory.CraftItemType
 import org.bukkit.entity.Entity
 import org.bukkit.entity.LivingEntity
+import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation as PaperItemUseAnimation
 import org.bukkit.entity.Player
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.entity.EntityDamageByEntityEvent
@@ -61,6 +68,7 @@ import xyz.xenondevs.nova.util.toVector3d
 import xyz.xenondevs.nova.util.unwrap
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.event.BlockBreakActionEvent
+import xyz.xenondevs.nova.world.item.behavior.Bundle
 import xyz.xenondevs.nova.world.item.behavior.ItemBehavior
 import xyz.xenondevs.nova.world.item.behavior.useVanilla
 import xyz.xenondevs.nova.world.item.behavior.useVanillaOnBlock
@@ -71,10 +79,12 @@ import java.lang.invoke.VarHandle
 import kotlin.reflect.KClass
 import kotlin.reflect.full.isSuperclassOf
 import net.minecraft.world.InteractionResult as NmsInteractionResult
+import net.minecraft.world.damagesource.DamageSource as NmsDamageSource
 import net.minecraft.world.entity.Entity as NmsEntity
 import net.minecraft.world.entity.LivingEntity as NmsLivingEntity
 import net.minecraft.world.entity.player.Player as NmsPlayer
 import net.minecraft.world.item.ItemStack as NmsItemStack
+import net.minecraft.world.item.ItemUseAnimation as NmsItemUseAnimation
 
 private val ITEM_CACHED_TYPE: VarHandle = MethodHandles
     .privateLookupIn(Item::class.java, MethodHandles.lookup())
@@ -160,7 +170,8 @@ internal fun <T : Any> ItemType.getBehaviorOrNull(type: KClass<T>): T? =
 
 @PublishedApi
 internal fun <T : Any> ItemType.getBehaviorOrThrow(type: KClass<T>): T =
-    getBehaviorOrNull(type) ?: throw NoSuchElementException("${key.asString()} has no behavior of type ${type.simpleName}")
+    getBehaviorOrNull(type)
+        ?: throw NoSuchElementException("${key.asString()} has no behavior of type ${type.simpleName}")
 
 val ItemStack.itemType: ItemType
     get() = unwrap().item.itemType
@@ -263,19 +274,19 @@ internal class NovaItem(
     block: Provider<RegistryEntry.Paper<BlockType>?>,
     val config: Provider<ConfigProvider>,
 ) : Item(Properties().setId(ResourceKey.create(Registries.ITEM, entry.key.toIdentifier()))) {
-    
+
     val key: Key
         get() = entry.key
-    
+
     val behaviors: List<ItemBehavior> by behaviors
     val isHidden: Boolean by isHidden
     val block: BlockType? by block.flatten()
-    
+
     private val craftRemainder: ItemStackTemplate?
-        by craftingRemainingItem.flatten().map { if (it != ItemType.AIR) ItemStackTemplate(it.nmsItem) else null }
-    
+            by craftingRemainingItem.flatten().map { if (it != ItemType.AIR) ItemStackTemplate(it.nmsItem) else null }
+
     override fun getCraftingRemainder() = craftRemainder
-    
+
     /**
      * The base data components of this [NovaItem].
      */
@@ -284,25 +295,26 @@ internal class NovaItem(
             DataComponentMap(ItemUtils.mergeDataComponentMaps(maps.map(DataComponentMap::handle)))
         }
     }
-    
+
     /**
      * Checks whether this [NovaItem] has an [ItemBehavior] of the reified type [T], or a subclass of it.
      */
     fun <T : Any> hasBehavior(type: Class<T>): Boolean =
         behaviors.any { type.isAssignableFrom(it::class.java) }
-    
+
     /**
      * Gets the first [ItemBehavior] that is an instance of [T], or null if there is none.
      */
     fun <T : Any> getBehaviorOrNull(type: Class<T>): T? =
-        behaviors.firstOrNull { type.isAssignableFrom(it::class.java) } as T?
-    
+        behaviors.firstOrNull { type.isAssignableFrom(it::class.java) }?.let(type::cast)
+
     /**
      * Gets the first [ItemBehavior] that is an instance of [T], or throws an [IllegalStateException] if there is none.
      */
     fun <T : Any> getBehaviorOrThrow(behavior: Class<T>): T =
-        getBehaviorOrNull(behavior) ?: throw IllegalStateException("Item ${key.asString()} does not have a behavior of type ${behavior.simpleName}")
-    
+        getBehaviorOrNull(behavior)
+            ?: throw IllegalStateException("Item ${key.asString()} does not have a behavior of type ${behavior.simpleName}")
+
     //<editor-fold desc="item behavior functionality", defaultstate="collapsed">
     /**
      * Modifies the block [damage] of this [NovaItem] when using [itemStack] to break [block].
@@ -317,7 +329,7 @@ internal class NovaItem(
             behavior.modifyBlockDamage(player, itemStack.clone(), block, currentDamage)
         }
     }
-    
+
     /**
      * Modifies the client-side item type of this [NovaItem], in the context that it is sent to [player] and has [server] data.
      */
@@ -326,9 +338,15 @@ internal class NovaItem(
         server: ItemStack,
         client: ItemType
     ): ItemType = runSafely("modify client-side item type", client, allowOffMain = true) {
-        behaviors.fold(client) { current, behavior -> behavior.modifyClientSideItemType(player, server.clone(), current) }
+        behaviors.fold(client) { current, behavior ->
+            behavior.modifyClientSideItemType(
+                player,
+                server.clone(),
+                current
+            )
+        }
     }
-    
+
     /**
      * Modifies the client-side stack of this [NovaItem], in the context that it is sent to [player] and has [data].
      */
@@ -337,9 +355,15 @@ internal class NovaItem(
         server: ItemStack,
         client: ItemStack
     ): ItemStack = runSafely("modify client-side stack", client, allowOffMain = true) {
-        behaviors.fold(client.clone()) { stack, behavior -> behavior.modifyClientSideStack(player, server.clone(), stack) }
+        behaviors.fold(client.clone()) { stack, behavior ->
+            behavior.modifyClientSideStack(
+                player,
+                server.clone(),
+                stack
+            )
+        }
     }
-    
+
     internal fun useNms(
         nmsItemStack: NmsItemStack,
         nmsPlayer: NmsPlayer,
@@ -348,26 +372,26 @@ internal class NovaItem(
         // check cooldown since Nova applies cooldowns in all item-use cases
         if (nmsPlayer.cooldowns.isOnCooldown(nmsItemStack))
             return NmsInteractionResult.PASS
-        
+
         val player = nmsPlayer.bukkitEntity
         val itemStack = nmsItemStack.asBukkitCopy()
         val hand = nmsHand.bukkitEquipmentSlot
-        
+
         if (player is Player && !ProtectionManager.canUseItem(player, itemStack, player.location))
             return NmsInteractionResult.FAIL
-        
+
         val ctx = Context.intention(ItemUse)
             .param(ItemUse.HELD_ITEM_STACK, itemStack)
             .param(ItemUse.SOURCE_ENTITY, player)
             .param(ItemUse.HELD_HAND, hand)
             .build()
-        
+
         val result = use(ctx)
         if (result is InteractionResult.Success)
             result.performActions(player, hand)
         return result.toNms()
     }
-    
+
     /**
      * Handles using this [NovaItem] in the given [ctx].
      *
@@ -382,7 +406,7 @@ internal class NovaItem(
             if (result !is InteractionResult.Pass)
                 return result
         }
-        
+
         val player = ctx[ItemUse.SOURCE_PLAYER]
             ?: return InteractionResult.Pass
         val hand = ctx[ItemUse.HELD_HAND]
@@ -391,7 +415,7 @@ internal class NovaItem(
             use(serverPlayer.level(), serverPlayer, nmsHand)
         }
     }
-    
+
     internal fun useOnBlockNms(
         nmsItemStack: NmsItemStack,
         nmsCtx: UseOnContext
@@ -399,16 +423,16 @@ internal class NovaItem(
         // check cooldown since Nova applies cooldowns in all item-use cases
         if (nmsCtx.player?.cooldowns?.isOnCooldown(nmsItemStack) == true)
             return NmsInteractionResult.PASS
-        
+
         val player = nmsCtx.player?.bukkitEntity
         val itemStack = nmsItemStack.asBukkitCopy()
         val hand = nmsCtx.hand.bukkitEquipmentSlot
         val pos = nmsCtx.clickedPos.toBlock(nmsCtx.level.world)
         val face = nmsCtx.clickedFace.blockFace
-        
+
         if (player is Player && !ProtectionManager.canUseBlock(player, itemStack, pos))
             return NmsInteractionResult.FAIL
-        
+
         val clickLoc = nmsCtx.clickLocation
         val ctx = Context.intention(BlockInteract)
             .param(BlockInteract.BLOCK, pos)
@@ -418,13 +442,13 @@ internal class NovaItem(
             .param(BlockInteract.CLICKED_BLOCK_FACE, face)
             .param(BlockInteract.CLICKED_LOCATION, Location(nmsCtx.level.world, clickLoc.x, clickLoc.y, clickLoc.z))
             .build()
-        
+
         val result = useOnBlock(ctx)
         if (player != null && result is InteractionResult.Success)
             result.performActions(player, hand)
         return result.toNms()
     }
-    
+
     /**
      * Handles using this [NovaItem] on a block in the given [ctx].
      *
@@ -440,7 +464,7 @@ internal class NovaItem(
             if (result !is InteractionResult.Pass)
                 return result
         }
-        
+
         val player = ctx[BlockInteract.SOURCE_PLAYER]
             ?: return InteractionResult.Pass
         val hand = ctx[BlockInteract.HELD_HAND]
@@ -449,7 +473,7 @@ internal class NovaItem(
             ?: return InteractionResult.Pass
         return useVanillaOnBlock(player, hand, itemStack, block, face, ::useOn)
     }
-    
+
     internal fun useOnEntityNms(
         nmsPlayer: NmsPlayer,
         nmsItemStack: NmsItemStack,
@@ -460,16 +484,16 @@ internal class NovaItem(
         // check cooldown since Nova applies cooldowns in all item-use cases
         if (nmsPlayer.cooldowns.isOnCooldown(nmsItemStack))
             return NmsInteractionResult.PASS
-        
+
         val player = nmsPlayer.bukkitEntity
         val itemStack = nmsItemStack.asBukkitCopy()
         val target = nmsTarget.bukkitEntity
         val hand = nmsHand.bukkitEquipmentSlot
         val interactLoc = nmsInteractLoc.toVector3d()
-        
+
         if (player is Player && !ProtectionManager.canInteractWithEntity(player, target, itemStack))
             return NmsInteractionResult.FAIL
-        
+
         val ctx = Context.intention(EntityInteract)
             .param(EntityInteract.HELD_ITEM_STACK, itemStack)
             .param(EntityInteract.SOURCE_ENTITY, player)
@@ -477,13 +501,13 @@ internal class NovaItem(
             .param(EntityInteract.HELD_HAND, hand)
             .param(EntityInteract.INTERACT_LOCATION, interactLoc)
             .build()
-        
+
         val result = useOnEntity(ctx)
         if (result is InteractionResult.Success)
             result.performActions(player, hand)
         return result.toNms()
     }
-    
+
     /**
      * Handles using this [NovaItem] on an entity in the given [ctx].
      *
@@ -499,7 +523,7 @@ internal class NovaItem(
             if (result !is InteractionResult.Pass)
                 return result
         }
-        
+
         if (target !is LivingEntity)
             return InteractionResult.Pass
         val player = ctx[EntityInteract.SOURCE_PLAYER]
@@ -510,7 +534,7 @@ internal class NovaItem(
             itemStack.unwrap().interactLivingEntity(serverPlayer, target.nmsEntity, nmsHand)
         }
     }
-    
+
     /**
      * Handles [event] where [player] attacks [attacked] using [itemStack] with this [NovaItem] in their main hand.
      */
@@ -522,7 +546,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle attack entity") {
         behaviors.forEach { it.handleAttackEntity(player, itemStack.clone(), attacked, event) }
     }
-    
+
     /**
      * Handles [event] where [player] breaks a block using [itemStack] with this [NovaItem].
      */
@@ -533,7 +557,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle break block") {
         behaviors.forEach { it.handleBreakBlock(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] damages [itemStack] with this [NovaItem].
      */
@@ -544,7 +568,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle damage") {
         behaviors.forEach { it.handleDamage(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] breaks [itemStack] with this [NovaItem].
      */
@@ -555,7 +579,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle break") {
         behaviors.forEach { it.handleBreak(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] equips or unequips ([equipped]) [itemStack] with this [NovaItem] in [slot].
      */
@@ -568,7 +592,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle equip") {
         behaviors.forEach { it.handleEquip(player, itemStack.clone(), slot, equipped, event) }
     }
-    
+
     /**
      * Handles [event] where [player] clicks on [itemStack] with this [NovaItem] in an inventory.
      */
@@ -579,7 +603,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle inventory click") {
         behaviors.forEach { it.handleInventoryClick(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] clicks on a slot with [itemStack] with this [NovaItem] on their cursor.
      */
@@ -590,7 +614,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle inventory click on cursor") {
         behaviors.forEach { it.handleInventoryClickOnCursor(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] swaps [itemStack] with this [NovaItem] via hotbar swap.
      */
@@ -601,7 +625,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle inventory hotbar swap") {
         behaviors.forEach { it.handleInventoryHotbarSwap(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] performs a block break action using [itemStack] with this [NovaItem].
      */
@@ -612,7 +636,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle block break action") {
         behaviors.forEach { it.handleBlockBreakAction(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles [event] where [player] consumes [itemStack] with this [NovaItem].
      */
@@ -623,7 +647,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle consume") {
         behaviors.forEach { it.handleConsume(player, itemStack.clone(), event) }
     }
-    
+
     /**
      * Handles an inventory tick for [player] with [itemStack] with this [NovaItem] in [slot].
      */
@@ -634,7 +658,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle inventory tick") {
         behaviors.forEach { it.handleInventoryTick(player, itemStack.clone(), slot) }
     }
-    
+
     /**
      * Handles an equipment tick for [player] with [itemStack] with this [NovaItem] in [slot].
      */
@@ -645,7 +669,7 @@ internal class NovaItem(
     ): Unit = runSafely("handle equipment tick") {
         behaviors.forEach { it.handleEquipmentTick(player, itemStack.clone(), slot) }
     }
-    
+
     override fun onUseTick(
         nmsLevel: Level,
         nmsLivingEntity: NmsLivingEntity,
@@ -654,7 +678,7 @@ internal class NovaItem(
     ) {
         val entity = nmsLivingEntity.bukkitEntity
         val hand = nmsLivingEntity.usedItemHand.bukkitEquipmentSlot
-        
+
         InteractionResult.Success(
             swing = false,
             action = runSafely("handle use finished", ItemAction.None) {
@@ -664,7 +688,7 @@ internal class NovaItem(
             }
         ).performActions(entity, hand, true)
     }
-    
+
     override fun finishUsingItem(
         nmsItemStack: NmsItemStack,
         nmsLevel: Level,
@@ -672,17 +696,17 @@ internal class NovaItem(
     ): NmsItemStack {
         val entity = nmsEntity.bukkitEntity
         val hand = nmsEntity.usedItemHand.bukkitEquipmentSlot
-        
+
         InteractionResult.Success(
             swing = false,
             action = runSafely("handle use finished", ItemAction.None) {
                 ItemAction.Composite(behaviors.map { it.handleUseFinished(entity, nmsItemStack.asBukkitCopy(), hand) })
             }
         ).performActions(entity, hand, true)
-        
+
         return super.finishUsingItem(nmsEntity.getItemInHand(hand.nmsInteractionHand), nmsLevel, nmsEntity)
     }
-    
+
     override fun releaseUsing(
         nmsItemStack: NmsItemStack,
         nmsLevel: Level,
@@ -691,7 +715,7 @@ internal class NovaItem(
     ): Boolean {
         val entity = nmsEntity.bukkitEntity
         val hand = nmsEntity.usedItemHand.bukkitEquipmentSlot
-        
+
         InteractionResult.Success(
             swing = false,
             action = runSafely("handle use finished", ItemAction.None) {
@@ -700,10 +724,10 @@ internal class NovaItem(
                     ?.let(ItemAction::Composite)
             }
         ).performActions(entity, hand, true)
-        
+
         return false
     }
-    
+
     override fun getUseDuration(
         nmsItemStack: NmsItemStack,
         nmsUser: NmsLivingEntity
@@ -716,13 +740,116 @@ internal class NovaItem(
             }
         }
     }
-    
+
+    override fun getUseAnimation(nmsItemStack: NmsItemStack): NmsItemUseAnimation {
+        val base = super.getUseAnimation(nmsItemStack)
+        val paperBase = base.toPaper()
+        val modified = runSafely("modify use animation", paperBase, allowOffMain = true) {
+            behaviors.fold(paperBase) { current, behavior ->
+                behavior.modifyUseAnimation(nmsItemStack.asBukkitCopy(), current)
+            }
+        }
+        return modified.toNms()
+    }
+
+    override fun getAttackDamageBonus(
+        nmsTarget: NmsEntity,
+        baseAttackDamage: Float,
+        nmsDamageSource: NmsDamageSource
+    ): Float {
+        val base = super.getAttackDamageBonus(nmsTarget, baseAttackDamage, nmsDamageSource)
+        val nmsAttacker = nmsDamageSource.directEntity as? NmsLivingEntity ?: return base
+        val attacker = nmsAttacker.bukkitEntity as? LivingEntity ?: return base
+        val target = nmsTarget.bukkitEntity
+        val itemStack = nmsAttacker.weaponItem.asBukkitCopy()
+        val bukkitSource = CraftDamageSource(nmsDamageSource)
+        return runSafely("modify attack damage bonus", base) {
+            behaviors.fold(base) { current, behavior ->
+                behavior.modifyAttackDamageBonus(attacker, target, itemStack, baseAttackDamage, bukkitSource, current)
+            }
+        }
+    }
+
+    override fun hurtEnemy(
+        nmsItemStack: NmsItemStack,
+        nmsTarget: NmsLivingEntity,
+        nmsAttacker: NmsLivingEntity
+    ) {
+        super.hurtEnemy(nmsItemStack, nmsTarget, nmsAttacker)
+        val attacker = nmsAttacker.bukkitEntity as? LivingEntity ?: return
+        val target = nmsTarget.bukkitEntity as? LivingEntity ?: return
+        runSafely("handle hurt enemy") {
+            behaviors.forEach { it.handleHurtEnemy(attacker, target, nmsItemStack.asBukkitCopy()) }
+        }
+    }
+
+    override fun postHurtEnemy(
+        nmsItemStack: NmsItemStack,
+        nmsTarget: NmsLivingEntity,
+        nmsAttacker: NmsLivingEntity
+    ) {
+        super.postHurtEnemy(nmsItemStack, nmsTarget, nmsAttacker)
+        val attacker = nmsAttacker.bukkitEntity as? LivingEntity ?: return
+        val target = nmsTarget.bukkitEntity as? LivingEntity ?: return
+        runSafely("handle post hurt enemy") {
+            behaviors.forEach { it.handlePostHurtEnemy(attacker, target, nmsItemStack.asBukkitCopy()) }
+        }
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun getItemDamageSource(nmsAttacker: NmsLivingEntity): NmsDamageSource? {
+        val attacker = nmsAttacker.bukkitEntity as? LivingEntity
+            ?: return super.getItemDamageSource(nmsAttacker)
+        val itemStack = nmsAttacker.weaponItem.asBukkitCopy()
+        val customType = runSafely("get attack damage type", null) {
+            behaviors.firstNotNullOfOrNull { it.getAttackDamageType(attacker, itemStack) }
+        }
+        return if (customType != null) {
+            NmsDamageSource(CraftDamageType.bukkitToMinecraftHolder(customType), nmsAttacker)
+        } else {
+            super.getItemDamageSource(nmsAttacker)
+        }
+    }
+
+    override fun overrideStackedOnOther(
+        nmsStack: NmsItemStack,
+        slot: Slot,
+        action: ClickAction,
+        player: NmsPlayer
+    ): Boolean {
+        val bundle = getBehaviorOrNull(Bundle::class.java)
+        if (bundle != null) {
+            return bundle.overrideStackedOnOther(nmsStack, slot, action, player)
+        }
+        return super.overrideStackedOnOther(nmsStack, slot, action, player)
+    }
+
+    override fun overrideOtherStackedOnMe(
+        nmsStack: NmsItemStack,
+        other: NmsItemStack,
+        slot: Slot,
+        action: ClickAction,
+        player: NmsPlayer,
+        access: SlotAccess
+    ): Boolean {
+        val bundle = getBehaviorOrNull(Bundle::class.java)
+        if (bundle != null) {
+            return bundle.overrideOtherStackedOnMe(nmsStack, other, slot, action, player, access)
+        }
+        return super.overrideOtherStackedOnMe(nmsStack, other, slot, action, player, access)
+    }
+
+    override fun onDestroyed(itemEntity: ItemEntity) {
+        getBehaviorOrNull(Bundle::class.java)?.onDestroyed(itemEntity)
+        super.onDestroyed(itemEntity)
+    }
+
     internal inline fun runSafely(
         name: String,
         allowOffMain: Boolean = false,
         run: () -> Unit
     ) = runSafely(name, Unit, allowOffMain, run)
-    
+
     internal inline fun <T> runSafely(
         name: String,
         fallback: T,
@@ -738,9 +865,39 @@ internal class NovaItem(
         }
         return fallback
     }
-    
+
     //</editor-fold>
-    
+
     override fun toString(): String = key.asString()
-    
+
+}
+
+private fun NmsItemUseAnimation.toPaper(): PaperItemUseAnimation = when (this) {
+    NmsItemUseAnimation.NONE -> PaperItemUseAnimation.NONE
+    NmsItemUseAnimation.EAT -> PaperItemUseAnimation.EAT
+    NmsItemUseAnimation.DRINK -> PaperItemUseAnimation.DRINK
+    NmsItemUseAnimation.BLOCK -> PaperItemUseAnimation.BLOCK
+    NmsItemUseAnimation.BOW -> PaperItemUseAnimation.BOW
+    NmsItemUseAnimation.TRIDENT -> PaperItemUseAnimation.TRIDENT
+    NmsItemUseAnimation.CROSSBOW -> PaperItemUseAnimation.CROSSBOW
+    NmsItemUseAnimation.SPYGLASS -> PaperItemUseAnimation.SPYGLASS
+    NmsItemUseAnimation.TOOT_HORN -> PaperItemUseAnimation.TOOT_HORN
+    NmsItemUseAnimation.BRUSH -> PaperItemUseAnimation.BRUSH
+    NmsItemUseAnimation.BUNDLE -> PaperItemUseAnimation.BUNDLE
+    NmsItemUseAnimation.SPEAR -> PaperItemUseAnimation.SPEAR
+}
+
+private fun PaperItemUseAnimation.toNms(): NmsItemUseAnimation = when (this) {
+    PaperItemUseAnimation.NONE -> NmsItemUseAnimation.NONE
+    PaperItemUseAnimation.EAT -> NmsItemUseAnimation.EAT
+    PaperItemUseAnimation.DRINK -> NmsItemUseAnimation.DRINK
+    PaperItemUseAnimation.BLOCK -> NmsItemUseAnimation.BLOCK
+    PaperItemUseAnimation.BOW -> NmsItemUseAnimation.BOW
+    PaperItemUseAnimation.TRIDENT -> NmsItemUseAnimation.TRIDENT
+    PaperItemUseAnimation.CROSSBOW -> NmsItemUseAnimation.CROSSBOW
+    PaperItemUseAnimation.SPYGLASS -> NmsItemUseAnimation.SPYGLASS
+    PaperItemUseAnimation.TOOT_HORN -> NmsItemUseAnimation.TOOT_HORN
+    PaperItemUseAnimation.BRUSH -> NmsItemUseAnimation.BRUSH
+    PaperItemUseAnimation.BUNDLE -> NmsItemUseAnimation.BUNDLE
+    PaperItemUseAnimation.SPEAR -> NmsItemUseAnimation.SPEAR
 }

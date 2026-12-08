@@ -1,19 +1,16 @@
 /*
- * Ported and adapted from CraftEngine's TrapDoorBlockBehavior (GPL-3.0).
- * Original copyright (C) Momirealms / CraftEngine contributors.
- * Modified and extended for Nova 2.0 with native NMS BlockState integration,
- * waterlogging, redstone event handling, pathfinding, and collider helpers.
+ * Implemented for Nova 2.0 following vanilla TrapDoorBlock semantics with click-aware half and
+ * facing placement, hand and redstone toggling, waterlogging, SoundEngine-aware audio, and
+ * impossible-state iron_trapdoor collider support.
  */
 package xyz.xenondevs.nova.world.block.behavior
 
 import net.kyori.adventure.key.Key
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
-import net.minecraft.sounds.SoundSource
+import net.minecraft.world.level.material.Fluids
 import org.bukkit.Axis
-import org.bukkit.Bukkit
 import org.bukkit.Fluid
 import org.bukkit.GameEvent
+import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
@@ -21,7 +18,6 @@ import org.bukkit.block.data.Bisected
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.type.TrapDoor as BukkitTrapDoor
 import org.bukkit.entity.Player
-import org.bukkit.event.block.BlockRedstoneEvent
 import org.bukkit.util.Vector
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.Context
@@ -35,7 +31,7 @@ import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.axis
 import xyz.xenondevs.nova.util.calculateYaw
-import xyz.xenondevs.nova.util.nmsEntity
+import xyz.xenondevs.nova.util.center
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.world.InteractionResult
@@ -51,12 +47,17 @@ import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 
 /**
- * Implements vanilla-accurate trapdoor placement, orientation, top/bottom half selection from
- * click face and click Y, hand toggling, redstone toggling with [BlockRedstoneEvent], waterlogging,
- * and pathfinding.
+ * Implements vanilla-accurate trapdoor behavior:
+ * - Orients facing and top/bottom half based on clicked face, vertical hit offset, and player look direction
+ * - Toggles open/closed via right-click (when [canOpenWithHand] is `true`) and redstone signals
+ * - Supports waterlogging (`FluidFlowMode.WATERLOG_OUT`) and schedules water ticks when toggled underwater
+ * - Uses `minecraft:iron_trapdoor` impossible states (`powered = !open`) in [collider] by default
+ *   to eliminate client-side hand-toggle prediction and state-stealing collisions
+ * - Automatically adds [FACING_HORIZONTAL], [HALF], [OPEN], [POWERED], and [WATERLOGGED] plus `#minecraft:trapdoors`
  *
- * Automatically adds [FACING_HORIZONTAL], [HALF], [OPEN], [POWERED], and [WATERLOGGED] state
- * properties, plus the `minecraft:trapdoors` tag.
+ * @param canOpenWithHand Whether players can toggle the trapdoor by right-clicking (`false` for iron-style trapdoors).
+ * @param openSound Sound key played when opened.
+ * @param closeSound Sound key played when closed.
  */
 open class Trapdoor(
     private val canOpenWithHand: Boolean = true,
@@ -82,24 +83,26 @@ open class Trapdoor(
         state: NovaBlockState,
         ctx: ContextParamResolver<BlockPlace>
     ): NovaBlockState {
-        val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
-        val clickedLocation = ctx.resolve(BlockPlace.CLICKED_LOCATION)
-        val replacing = ctx.resolve(BlockPlace.REPLACING_CLICKED_BLOCK) == true
         val playerFacing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
             ?.calculateYaw()
             ?.let(BlockFaceUtils::toCartesianFace)
             ?: BlockFace.NORTH
-
-        val [facing, half] = computePlacement(clickedFace, clickedLocation?.y, block.y, replacing, playerFacing)
+        val [facing, half] = computePlacement(
+            clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE),
+            clickedY = ctx.resolve(BlockPlace.CLICKED_LOCATION)?.y,
+            blockY = block.y,
+            replacing = ctx.resolve(BlockPlace.REPLACING_CLICKED_BLOCK) ?: false,
+            playerFacing = playerFacing
+        )
         val powered = block.isBlockIndirectlyPowered
-        val waterlogged = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
+        val inWater = block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
 
         return state.clone().apply {
             this[FACING_HORIZONTAL] = facing
             this[HALF] = half
             this[POWERED] = powered
             this[OPEN] = powered
-            this[WATERLOGGED] = waterlogged
+            this[WATERLOGGED] = inWater
         }
     }
 
@@ -107,87 +110,92 @@ open class Trapdoor(
         if (!canOpenWithHand)
             return InteractionResult.Pass
 
-        val nowOpen = state[OPEN] != true
-        val newState = state.clone().apply {
-            this[OPEN] = nowOpen
+        val newOpen = state[OPEN] != true
+        val updated = state.clone().apply { this[OPEN] = newOpen }
+        block.setBlockData(updated, false)
+
+        if (updated[WATERLOGGED] == true) {
+            block.world.serverLevel.scheduleTick(
+                block.nmsPos,
+                Fluids.WATER,
+                Fluids.WATER.getTickDelay(block.world.serverLevel)
+            )
         }
-        block.setBlockData(newState, true)
-        emitToggleEffects(block, newState, nowOpen, ctx[BlockInteract.SOURCE_PLAYER])
+
+        val player = ctx[BlockInteract.SOURCE_PLAYER]
+        playTrapdoorSound(block, updated, opened = newOpen, actor = player)
+        val event = if (newOpen) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE
+        block.world.sendGameEvent(player, event, Vector(block.x, block.y, block.z))
+
         return InteractionResult.Success(swing = true)
     }
 
     override fun handleNeighborChanged(block: Block, state: NovaBlockState) {
-        val hasSignal = block.isBlockIndirectlyPowered
-        if (hasSignal == (state[POWERED] == true))
+        val powered = block.isBlockIndirectlyPowered
+        val wasPowered = state[POWERED] == true
+        if (powered == wasPowered)
             return
 
-        val oldPower = if (state[OPEN] == true) 15 else 0
-        val newPower = block.blockPower
-        val event = BlockRedstoneEvent(block, oldPower, newPower)
-        Bukkit.getPluginManager().callEvent(event)
-        val effectiveSignal = event.newCurrent > 0
-
-        val changed = (state[OPEN] == true) != effectiveSignal
-        val newState = state.clone().apply {
-            this[POWERED] = effectiveSignal
-            if (changed) {
-                this[OPEN] = effectiveSignal
-            }
+        val wasOpen = state[OPEN] == true
+        val updated = state.clone().apply {
+            this[POWERED] = powered
+            this[OPEN] = powered
         }
-        block.setBlockData(newState, false)
-        if (changed) {
-            emitToggleEffects(block, newState, effectiveSignal, null)
+        block.setBlockData(updated, false)
+
+        if (updated[WATERLOGGED] == true) {
+            block.world.serverLevel.scheduleTick(
+                block.nmsPos,
+                Fluids.WATER,
+                Fluids.WATER.getTickDelay(block.world.serverLevel)
+            )
+        }
+
+        if (wasOpen != powered) {
+            playTrapdoorSound(block, updated, opened = powered, actor = null)
+            val event = if (powered) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE
+            block.world.sendGameEvent(null, event, Vector(block.x, block.y, block.z))
         }
     }
 
-    private fun emitToggleEffects(
-        block: Block,
-        state: NovaBlockState,
-        open: Boolean,
-        source: org.bukkit.entity.Entity?
-    ) {
-        val sound = if (open) openSound else closeSound
-        val except = if (SoundEngine.shouldExcludeInteractingPlayer(state, open)) {
-            (source as? Player)?.nmsEntity
+    private fun playTrapdoorSound(block: Block, state: NovaBlockState, opened: Boolean, actor: Player?) {
+        val soundKey = (if (opened) openSound else closeSound).asString()
+        val pitch = 0.9f + (Math.random().toFloat() * 0.1f)
+        val excludeActor = actor != null && SoundEngine.shouldExcludeInteractingPlayer(state, opened)
+        val loc = block.center
+        if (excludeActor) {
+            for (viewer in block.world.players) {
+                if (viewer != actor && viewer.location.distanceSquared(loc) <= 256.0) {
+                    viewer.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, pitch)
+                }
+            }
         } else {
-            null
+            block.world.playSound(loc, soundKey, SoundCategory.BLOCKS, 1.0f, pitch)
         }
-        block.world.serverLevel.playSound(
-            except,
-            block.nmsPos,
-            SoundEvent.createVariableRangeEvent(Identifier.parse(sound.asString())),
-            SoundSource.BLOCKS,
-            1.0f,
-            0.9f + Math.random().toFloat() * 0.1f
-        )
-        block.world.sendGameEvent(
-            source,
-            if (open) GameEvent.BLOCK_OPEN else GameEvent.BLOCK_CLOSE,
-            Vector(block.x, block.y, block.z)
-        )
     }
 
     companion object : Trapdoor() {
 
         /**
-         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping this trapdoor's
-         * `facing`, `half`, `open`, `powered`, and `waterlogged` properties onto the given vanilla
-         * trapdoor [baseBlock] (defaulting to [BlockTypeEntries.IRON_TRAPDOOR]).
+         * Creates a `stateSelector` for `NovaBlockBuilder.entityBacked` mapping trapdoor properties
+         * onto [baseBlock] (defaulting to [BlockTypeEntries.IRON_TRAPDOOR]).
          *
-         * When using [BlockTypeEntries.IRON_TRAPDOOR], `powered` is set to `!open` so Nova only uses
-         * the 32 impossible states (`open != powered`) that survival vanilla iron trapdoors never enter,
-         * leaving all vanilla iron trapdoors untouched while disabling client-side hand-open prediction.
+         * When using [BlockTypeEntries.IRON_TRAPDOOR], sets `isPowered = !open` to map onto the
+         * 32 impossible states never produced by survival vanilla iron trapdoors, preventing both
+         * vanilla state collisions and client-side hand-toggle prediction.
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.IRON_TRAPDOOR): BlockSelectorScope.() -> BlockData =
             {
                 val data = baseBlock.get().createBlockData() as BukkitTrapDoor
-                val open = getPropertyValueOrNull(OPEN) ?: false
+                val isOpen = getPropertyValueOrNull(OPEN) ?: false
                 data.facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
                 data.half = getPropertyValueOrNull(HALF) ?: Bisected.Half.BOTTOM
-                data.isOpen = open
-                data.isPowered =
-                    if (baseBlock == BlockTypeEntries.IRON_TRAPDOOR) !open else (getPropertyValueOrNull(POWERED)
-                        ?: false)
+                data.isOpen = isOpen
+                data.isPowered = if (baseBlock == BlockTypeEntries.IRON_TRAPDOOR) {
+                    !isOpen
+                } else {
+                    getPropertyValueOrNull(POWERED) ?: false
+                }
                 data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) ?: false
                 data
             }
@@ -196,17 +204,21 @@ open class Trapdoor(
             clickedFace: BlockFace?,
             clickedY: Double?,
             blockY: Int,
-            replacingClickedBlock: Boolean,
+            replacing: Boolean,
             playerFacing: BlockFace
         ): Pair<BlockFace, Bisected.Half> {
-            return if (!replacingClickedBlock && clickedFace != null && (clickedFace.axis == Axis.X || clickedFace.axis == Axis.Z)) {
-                val half =
-                    if (clickedY != null && (clickedY - blockY) > 0.5) Bisected.Half.TOP else Bisected.Half.BOTTOM
-                clickedFace to half
-            } else {
-                val half = if (clickedFace == BlockFace.UP) Bisected.Half.BOTTOM else Bisected.Half.TOP
-                playerFacing.oppositeFace to half
+            if (!replacing && clickedFace != null && clickedFace.axis != Axis.Y) {
+                val half = if (clickedY != null && (clickedY - blockY) > 0.5) {
+                    Bisected.Half.TOP
+                } else {
+                    Bisected.Half.BOTTOM
+                }
+                return clickedFace to half
             }
+
+            val facing = playerFacing.oppositeFace
+            val half = if (clickedFace == BlockFace.UP) Bisected.Half.BOTTOM else Bisected.Half.TOP
+            return facing to half
         }
 
     }

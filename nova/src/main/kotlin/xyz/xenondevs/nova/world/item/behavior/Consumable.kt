@@ -120,7 +120,7 @@ fun Consumable(
                 )
             }
     }
-    
+
     Consumable(
         nutrition = cfg.entry(nutrition, "nutrition"),
         saturation = cfg.entry(saturation, "saturation"),
@@ -129,11 +129,11 @@ fun Consumable(
         particles = cfg.entry(particles, "particles"),
         animation = cfg.entry(animation, "animation"),
         sound = cfg.entry(sound, "sound"),
-        
+
         remains = cfg.optionalEntry<RegistryEntry.Paper<ItemType>>("remains")
             .orElse(remains)
             .flatMapNonNull { entry -> entry?.map { type -> type.createItemStack() } },
-        
+
         consumeEffects = cfg.optionalEntry<List<Consumable.ConsumeEffect>>("consume_effects")
             .orElseBy(legacyPossibleEffects)
             .orElse(consumeEffects)
@@ -167,52 +167,52 @@ class Consumable(
     sound: Provider<Key>,
     particles: Provider<Boolean>
 ) : ItemBehavior {
-    
+
     /**
      * The nutrition that consuming the item provides.
      */
     val nutrition by nutrition
-    
+
     /**
      * The saturation that consuming the item provides.
      */
     val saturation by saturation
-    
+
     /**
      * Whether the item can always be eaten, even if the player is not hungry.
      */
     val canAlwaysEat by canAlwaysEat
-    
+
     /**
      * The time it takes to consume the item in ticks.
      */
     val consumeTime by consumeTime
-    
+
     /**
      * The item that remains after consuming the item.
      */
     val remains by remains
-    
+
     /**
      * The effects that consuming the item can apply.
      */
     val consumeEffects by consumeEffects
-    
+
     /**
      * The animation that is played when consuming the item.
      */
     val animation by animation
-    
+
     /**
      * The sound that is played when consuming the item.
      */
     val sound by sound
-    
+
     /**
      * Whether particles are spawned when consuming the item.
      */
     val particles by particles
-    
+
     override val baseDataComponents: Provider<DataComponentMap> = buildDataComponentMapProvider {
         this[DataComponentTypes.FOOD] = combinedProvider(
             nutrition, saturation, canAlwaysEat
@@ -223,7 +223,7 @@ class Consumable(
                 .canAlwaysEat(canAlwaysEat)
                 .build()
         }
-        
+
         this[DataComponentTypes.CONSUMABLE] = combinedProvider(
             consumeTime, animation, sound, particles, consumeEffects
         ) { consumeTime, animation, sound, particles, consumeEffects ->
@@ -235,18 +235,18 @@ class Consumable(
                 .addEffects(consumeEffects.map(ConsumeEffect::toPaper))
                 .build()
         }
-        
+
         this[DataComponentTypes.USE_REMAINDER] = remains
             .map { it?.takeUnlessEmpty() }
             .mapNonNull { useRemainder(it) }
     }
-    
+
     override fun use(itemStack: ItemStack, ctx: Context<ItemUse>): InteractionResult {
         val player = ctx[ItemUse.SOURCE_PLAYER]
             ?: return InteractionResult.Pass
         val hand = ctx[ItemUse.HELD_HAND]
             ?: return InteractionResult.Pass
-        
+
         return useVanilla(player, hand, itemStack) { serverPlayer, nmsHand ->
             val heldItem = serverPlayer.getItemInHand(nmsHand)
             heldItem.get(DataComponents.CONSUMABLE)
@@ -254,28 +254,28 @@ class Consumable(
                 ?: NmsInteractionResult.PASS
         }
     }
-    
+
     override fun toString(itemStack: ItemStack): String {
         return "Consumable(" +
-            "nutrition=$nutrition, " +
-            "saturation=$saturation, " +
-            "canAlwaysEat=$canAlwaysEat, " +
-            "consumeTime=$consumeTime, " +
-            "remains=$remains, " +
-            "consumeEffects=$consumeEffects, " +
-            "animation=$animation, " +
-            "sound=${sound.asString()}, " +
-            "particles=$particles" +
-            ")"
+                "nutrition=$nutrition, " +
+                "saturation=$saturation, " +
+                "canAlwaysEat=$canAlwaysEat, " +
+                "consumeTime=$consumeTime, " +
+                "remains=$remains, " +
+                "consumeEffects=$consumeEffects, " +
+                "animation=$animation, " +
+                "sound=${sound.asString()}, " +
+                "particles=$particles" +
+                ")"
     }
-    
+
     /**
      * An effect that is applied after an item is consumed.
      * Similar to [PaperConsumeEffect] with the exception that it is [Serializable] and can be created during the bootstrap phase.
      */
     @Serializable(ConsumeEffectSerializer::class)
     sealed interface ConsumeEffect {
-        
+
         /**
          * Applies [effects] with the given [probability].
          */
@@ -285,11 +285,11 @@ class Consumable(
             val effects: List<Effect>,
             val probability: Float = 1f
         ) : ConsumeEffect {
-            
+
             init {
                 require(probability in 0f..1f) { "Probability must be in range 0.0..1.0" }
             }
-            
+
             /**
              * A status effect instance used by [ApplyStatusEffects].
              */
@@ -306,15 +306,15 @@ class Consumable(
                 @SerialName("hidden_effect")
                 val hiddenEffect: Effect? = null
             ) {
-                
+
                 init {
                     require(amplifier in 0..255) { "Amplifier must be in range 0..255" }
                 }
-                
+
             }
-            
+
         }
-        
+
         /**
          * Removes all active effects matching [effects].
          */
@@ -323,14 +323,14 @@ class Consumable(
         data class RemoveStatusEffects(
             val effects: PotionEffectTypeEntrySet
         ) : ConsumeEffect
-        
+
         /**
          * Removes all active status effects.
          */
         @Serializable
         @SerialName("minecraft:clear_all_effects")
         data object ClearAllStatusEffects : ConsumeEffect
-        
+
         /**
          * Randomly teleports the consumer within [diameter].
          */
@@ -341,13 +341,13 @@ class Consumable(
             @SerialName("directional_particles")
             val directionalParticles: Boolean = true
         ) : ConsumeEffect {
-            
+
             init {
                 require(diameter > 0f) { "Diameter must be positive" }
             }
-            
+
         }
-        
+
         /**
          * Plays [sound] at the consumer's position.
          */
@@ -357,12 +357,12 @@ class Consumable(
             @Serializable(with = KeySerializer::class)
             val sound: Key
         ) : ConsumeEffect
-        
+
     }
-    
+
 }
 
-private fun Consumable.ConsumeEffect.toPaper(): PaperConsumeEffect = when (this) {
+internal fun Consumable.ConsumeEffect.toPaper(): PaperConsumeEffect = when (this) {
     is ApplyStatusEffects -> applyStatusEffects(effects.map(Effect::toPaper), probability)
     is RemoveStatusEffects -> removeEffects(effects.toRegistryKeySet())
     is TeleportRandomly -> teleportRandomlyEffect(diameter, directionalParticles)

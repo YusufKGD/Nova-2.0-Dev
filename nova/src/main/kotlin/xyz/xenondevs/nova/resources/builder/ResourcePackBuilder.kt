@@ -41,6 +41,7 @@ import xyz.xenondevs.nova.resources.builder.task.GuiTextureTask
 import xyz.xenondevs.nova.resources.builder.task.ItemModelContent
 import xyz.xenondevs.nova.resources.builder.task.LanguageContent
 import xyz.xenondevs.nova.resources.builder.task.ModelContent
+import xyz.xenondevs.nova.resources.builder.task.ModelFaceCullingTask
 import xyz.xenondevs.nova.resources.builder.task.MoveCharactersTask
 import xyz.xenondevs.nova.resources.builder.task.MovedFontContent
 import xyz.xenondevs.nova.resources.builder.task.NoHandAnimationTask
@@ -175,6 +176,7 @@ class ResourcePackBuilder internal constructor(
                 registerTask(::CharSizeCalculator)
                 registerTask(::PackMcMetaTask)
                 registerTask(::NoHandAnimationTask)
+                registerTask(::ModelFaceCullingTask)
                 
                 registerResourceFilters(MAIN_CONFIG.entry<List<ResourceFilter>>("resource_pack", "generation", "resource_filters"))
                 registerResourceFilters(MAIN_CONFIG.entry<Boolean>("overlay", "bossbar", "enabled").map { enabled ->
