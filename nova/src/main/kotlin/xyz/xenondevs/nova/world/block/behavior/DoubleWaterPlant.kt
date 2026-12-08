@@ -97,13 +97,11 @@ open class DoubleWaterPlant(
     }
 
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
-        val level = block.world.serverLevel
-        if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
-            val below = block.getRelative(BlockFace.DOWN)
-            val belowData = below.blockData as? NovaBlockState
-            if (belowData != null && belowData.blockType == state.blockType && belowData[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM) {
-                level.setBlock(below.nmsPos, Blocks.WATER.defaultBlockState(), 35)
-            }
+        val half = state[DOUBLE_BLOCK_HALF] ?: return
+        val partner = block.getRelative(if (half == Bisected.Half.TOP) BlockFace.DOWN else BlockFace.UP)
+        val partnerData = partner.blockData as? NovaBlockState
+        if (partnerData != null && partnerData.blockType == state.blockType && partnerData[DOUBLE_BLOCK_HALF] != half) {
+            block.world.serverLevel.setBlock(partner.nmsPos, Blocks.WATER.defaultBlockState(), 35)
         }
     }
 
@@ -131,12 +129,22 @@ open class DoubleWaterPlant(
         if (direction.axis == Axis.Y && (half == Bisected.Half.BOTTOM) == (direction == BlockFace.UP)) {
             val other = neighborState as? NovaBlockState
             if (other == null || other.blockType != state.blockType || other[DOUBLE_BLOCK_HALF] == half) {
-                return BlockType.AIR.createBlockData()
+                if (half == Bisected.Half.TOP) {
+                    // Bottom half was removed (and already handled drops): silently restore water without duplicate drops
+                    level.setBlock(block.nmsPos, Blocks.WATER.defaultBlockState(), 35)
+                    return state
+                }
+                return BlockType.WATER.createBlockData()
             }
         }
         if (half == Bisected.Half.BOTTOM && direction == BlockFace.DOWN && !isValidFloor(neighbor)) {
+            val above = block.getRelative(BlockFace.UP)
+            val aboveData = above.blockData as? NovaBlockState
+            if (aboveData != null && aboveData.blockType == state.blockType && aboveData[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
+                level.setBlock(above.nmsPos, Blocks.WATER.defaultBlockState(), 35)
+            }
             BlockUtils.playBreakEffects(state, block, null)
-            return BlockType.AIR.createBlockData()
+            return BlockType.WATER.createBlockData()
         }
         return state
     }

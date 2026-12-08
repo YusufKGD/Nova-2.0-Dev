@@ -155,10 +155,20 @@ open class DoublePlant(
         if (direction.axis == Axis.Y && (half == Bisected.Half.BOTTOM) == (direction == BlockFace.UP)) {
             val other = neighborState as? NovaBlockState
             if (other == null || other.blockType != state.blockType || other[DOUBLE_BLOCK_HALF] == half) {
+                if (half == Bisected.Half.TOP) {
+                    // Bottom half was removed (and already handled drops): silently clear top half without duplicate drops
+                    block.world.serverLevel.setBlock(block.nmsPos, Blocks.AIR.defaultBlockState(), 35)
+                    return state
+                }
                 return BlockType.AIR.createBlockData()
             }
         }
         if (half == Bisected.Half.BOTTOM && direction == BlockFace.DOWN && !isValidSoilData(neighborState)) {
+            val above = block.getRelative(BlockFace.UP)
+            val aboveData = above.blockData as? NovaBlockState
+            if (aboveData != null && aboveData.blockType == state.blockType && aboveData[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
+                block.world.serverLevel.setBlock(above.nmsPos, Blocks.AIR.defaultBlockState(), 35)
+            }
             BlockUtils.playBreakEffects(state, block, null)
             return BlockType.AIR.createBlockData()
         }

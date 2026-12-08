@@ -120,11 +120,12 @@ open class BerryBush(
         
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * (defaulting to shared [BlockTypeEntries.TORCHFLOWER_CROP]).
+         * defaulting to `minecraft:sweet_berry_bush` (`age = 0..3`) so the client receives the
+         * exact vanilla sweet berry bush hitbox and smooth movement slowdown prediction.
          */
         fun collider(
             ageProperty: () -> IntProperty = { AGE_3 },
-            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.TORCHFLOWER_CROP
+            baseBlock: RegistryEntry.Paper<BlockType> = BlockTypeEntries.SWEET_BERRY_BUSH
         ): BlockSelectorScope.() -> BlockData = Crop.collider(ageProperty, baseBlock)
         
     }

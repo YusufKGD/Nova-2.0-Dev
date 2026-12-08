@@ -23,6 +23,7 @@ import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
+import xyz.xenondevs.nova.util.calculateYaw
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.serverLevel
@@ -30,6 +31,7 @@ import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.blockType
 import xyz.xenondevs.nova.world.block.itemTypeOrNull
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FLOWER_AMOUNT
 import xyz.xenondevs.nova.world.block.state.property.IntProperty
 import xyz.xenondevs.nova.world.item.itemType
@@ -47,11 +49,14 @@ import xyz.xenondevs.nova.world.item.itemType
  * @param requireSturdyFloor Whether the block below must have a sturdy top face (defaults to `true`).
  * @param includeBaseDrop If `false` (default), drops `count - 1` extra items assuming `BlockDrops` is
  * also attached; if `true`, drops all `count` items directly without needing `BlockDrops`.
+ * @param directional If `true`, adds [FACING_HORIZONTAL] and orients initial placement to the placing
+ * player's facing direction (matching vanilla `leaf_litter` / `pink_petals`), preserving facing when stacked.
  */
 open class Stackable(
     private val countPropertyProvider: () -> IntProperty = { FLOWER_AMOUNT },
     private val requireSturdyFloor: Boolean = true,
-    private val includeBaseDrop: Boolean = false
+    private val includeBaseDrop: Boolean = false,
+    private val directional: Boolean = false
 ) : BlockBehavior {
     
     val countProperty: IntProperty by lazy(countPropertyProvider)
@@ -59,7 +64,10 @@ open class Stackable(
     val maxCount: Int by lazy { countProperty.values.max() }
     
     override val stateProperties: Set<BlockStateProperty<*>>
-        get() = setOf(countProperty)
+        get() = buildSet {
+            add(countProperty)
+            if (directional) add(FACING_HORIZONTAL)
+        }
     
     override fun canBeReplaced(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): Boolean {
         val player = ctx[BlockInteract.SOURCE_PLAYER]
@@ -96,7 +104,16 @@ open class Stackable(
                 this[countProperty] = (current + 1).coerceAtMost(maxCount)
             }
         }
-        return state.clone().apply { this[countProperty] = minCount }
+        return state.clone().apply {
+            this[countProperty] = minCount
+            if (directional) {
+                val playerFacing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
+                    ?.calculateYaw()
+                    ?.let(BlockFaceUtils::toCartesianFace)
+                    ?: BlockFace.NORTH
+                this[FACING_HORIZONTAL] = playerFacing.oppositeFace
+            }
+        }
     }
     
     override fun updateStateOnNeighborChange(

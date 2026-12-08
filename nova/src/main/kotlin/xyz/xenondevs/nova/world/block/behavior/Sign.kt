@@ -1,5 +1,6 @@
 package xyz.xenondevs.nova.world.block.behavior
 
+import net.kyori.adventure.key.Key
 import org.bukkit.Fluid
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
@@ -7,16 +8,20 @@ import org.bukkit.block.BlockSupport
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.FaceAttachable
+import org.bukkit.block.data.type.HangingSign as BukkitHangingSign
+import org.bukkit.block.data.type.Sign as BukkitStandingSign
+import org.bukkit.block.data.type.WallHangingSign as BukkitWallHangingSign
+import org.bukkit.block.data.type.WallSign as BukkitWallSign
 import org.bukkit.block.sign.Side
 import org.bukkit.entity.Player
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
+import xyz.xenondevs.nova.registry.RegistryEntry
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
-import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
-import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.calculateYaw
@@ -118,12 +123,71 @@ data class SignTextLayout(
 }
 
 /**
+ * Vanilla wood families available as real sign backing hosts for custom [Sign] and [HangingSign] blocks.
+ *
+ * Each wood family provides genuine vanilla standing/wall/hanging sign hitboxes, native client
+ * `SignBlockEntity` text rendering, and its own Sign Editor GUI silhouette slot
+ * (`assets/minecraft/textures/gui/signs/<woodKey>.png` and `gui/hanging_signs/<woodKey>.png`).
+ */
+enum class SignHostWood(
+    val woodKey: String,
+    val standingBlock: RegistryEntry.Paper<BlockType>,
+    val wallBlock: RegistryEntry.Paper<BlockType>,
+    val hangingBlock: RegistryEntry.Paper<BlockType>,
+    val wallHangingBlock: RegistryEntry.Paper<BlockType>
+) {
+    WARPED(
+        "warped",
+        BlockTypeEntries.WARPED_SIGN,
+        BlockTypeEntries.WARPED_WALL_SIGN,
+        BlockTypeEntries.WARPED_HANGING_SIGN,
+        BlockTypeEntries.WARPED_WALL_HANGING_SIGN
+    ),
+    CRIMSON(
+        "crimson",
+        BlockTypeEntries.CRIMSON_SIGN,
+        BlockTypeEntries.CRIMSON_WALL_SIGN,
+        BlockTypeEntries.CRIMSON_HANGING_SIGN,
+        BlockTypeEntries.CRIMSON_WALL_HANGING_SIGN
+    ),
+    PALE_OAK(
+        "pale_oak",
+        BlockTypeEntries.PALE_OAK_SIGN,
+        BlockTypeEntries.PALE_OAK_WALL_SIGN,
+        BlockTypeEntries.PALE_OAK_HANGING_SIGN,
+        BlockTypeEntries.PALE_OAK_WALL_HANGING_SIGN
+    ),
+    MANGROVE(
+        "mangrove",
+        BlockTypeEntries.MANGROVE_SIGN,
+        BlockTypeEntries.MANGROVE_WALL_SIGN,
+        BlockTypeEntries.MANGROVE_HANGING_SIGN,
+        BlockTypeEntries.MANGROVE_WALL_HANGING_SIGN
+    ),
+    BAMBOO(
+        "bamboo",
+        BlockTypeEntries.BAMBOO_SIGN,
+        BlockTypeEntries.BAMBOO_WALL_SIGN,
+        BlockTypeEntries.BAMBOO_HANGING_SIGN,
+        BlockTypeEntries.BAMBOO_WALL_HANGING_SIGN
+    ),
+    CHERRY(
+        "cherry",
+        BlockTypeEntries.CHERRY_SIGN,
+        BlockTypeEntries.CHERRY_WALL_SIGN,
+        BlockTypeEntries.CHERRY_HANGING_SIGN,
+        BlockTypeEntries.CHERRY_WALL_HANGING_SIGN
+    )
+}
+
+/**
  * Full vanilla-parity Standing + Wall Sign behavior (`StandingSignBlock` / `WallSignBlock`).
  *
- * Pair with [SignTileEntity] (registered via `tileEntity(id, ::SignTileEntity) { tickrate(0); behaviors(Sign, TileEntityInteractive, BlockDrops); ... }`)
+ * Pair with [SignTileEntity] (registered via `tileEntity(id, ::SignTileEntity) { tickrate(0); behaviors(Sign(...), TileEntityInteractive, BlockDrops); ... }`)
  * to obtain:
- * - Native Minecraft Sign Editor GUI on placement and right-click (front & back sides!)
- * - Double-sided persisted text rendered cleanly via reactive `PacketTextDisplay` entities
+ * - Real vanilla sign backing block ([hostWood], default [SignHostWood.WARPED]) with authentic hitboxes
+ * - Native Minecraft Sign Editor GUI on placement and right-click with optional custom [editorGuiTexture]
+ * - Native double-sided `SignBlockEntity` text rendering (front & back sides, 16-angle rotation, dye & glow ink)
  * - Honeycomb waxing (`HONEYCOMB`), 16-color dyeing (`*_DYE`), and Glow Ink (`GLOW_INK_SAC` / `INK_SAC`)
  * - Proper floor & wall attachment, waterlogging, and support-loss breaking
  */
@@ -131,7 +195,9 @@ open class Sign(
     val textLayout: SignTextLayout = SignTextLayout.VANILLA_SIGN,
     val openEditorOnPlace: Boolean = true,
     val waterloggable: Boolean = true,
-    val rotation16: Boolean = false
+    val rotation16: Boolean = false,
+    val hostWood: SignHostWood = SignHostWood.WARPED,
+    val editorGuiTexture: Key? = null
 ) : BlockBehavior {
     
     override val stateProperties: Set<BlockStateProperty<*>>
@@ -317,23 +383,27 @@ open class Sign(
         }
         
         /**
-         * Creates a zero-worldgen, zero-BER `stateSelector` for standing and wall signs:
-         * - Floor standing sign -> `pitcher_crop[half=upper, age=4]` (`10x15x10` centered, no collision)
-         * - Wall sign -> configurable wall `button` (`BackingBlockConfig.button()`, flush on exact wall face, no collision)
+         * Creates a real vanilla sign `stateSelector` for standing and wall signs using [hostWood]
+         * (default [SignHostWood.WARPED], zero worldgen):
+         * - Floor standing sign -> real `<hostWood>_sign[rotation=0..15, waterlogged=...]`
+         * - Wall sign -> real `<hostWood>_wall_sign[facing=..., waterlogged=...]`
          */
-        fun collider(): BlockSelectorScope.() -> BlockData = {
+        fun collider(hostWood: SignHostWood = SignHostWood.WARPED): BlockSelectorScope.() -> BlockData = {
             val attachFace = getPropertyValueOrNull(ATTACH_FACE) ?: FaceAttachable.AttachedFace.FLOOR
+            val waterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            val rawFacing = getPropertyValueOrNull(FACING_ROTATION)
+                ?: getPropertyValueOrNull(FACING_HORIZONTAL)
+                ?: BlockFace.SOUTH
             if (attachFace == FaceAttachable.AttachedFace.WALL) {
-                val rawFacing = getPropertyValueOrNull(FACING_HORIZONTAL)
-                    ?: getPropertyValueOrNull(FACING_ROTATION)?.let(::toCardinalFace)
-                    ?: BlockFace.NORTH
-                BackingBlockConfig.button().apply {
-                    attachedFace = FaceAttachable.AttachedFace.WALL
-                    facing = rawFacing
-                    isPowered = false
+                (hostWood.wallBlock.get().createBlockData() as BukkitWallSign).apply {
+                    facing = toCardinalFace(rawFacing)
+                    isWaterlogged = waterlogged
                 }
             } else {
-                SharedPlantColliders.pitcherCropTop()
+                (hostWood.standingBlock.get().createBlockData() as BukkitStandingSign).apply {
+                    rotation = rawFacing
+                    isWaterlogged = waterlogged
+                }
             }
         }
         
@@ -354,8 +424,10 @@ open class HangingSign(
     textLayout: SignTextLayout = SignTextLayout.VANILLA_HANGING_SIGN,
     openEditorOnPlace: Boolean = true,
     waterloggable: Boolean = true,
-    rotation16: Boolean = false
-) : Sign(textLayout, openEditorOnPlace, waterloggable, rotation16) {
+    rotation16: Boolean = false,
+    hostWood: SignHostWood = SignHostWood.WARPED,
+    editorGuiTexture: Key? = null
+) : Sign(textLayout, openEditorOnPlace, waterloggable, rotation16, hostWood, editorGuiTexture) {
     
     override val stateProperties: Set<BlockStateProperty<*>>
         get() = buildSet {
@@ -552,11 +624,29 @@ open class HangingSign(
         }
         
         /**
-         * Creates a zero-worldgen, zero-BER `stateSelector` for ceiling and wall hanging signs
-         * (`pitcher_crop[half=upper, age=4]` covers `y=0..15` with zero collision).
+         * Creates a real vanilla hanging sign `stateSelector` for ceiling and wall hanging signs
+         * using [hostWood] (default [SignHostWood.WARPED], zero worldgen):
+         * - Ceiling hanging sign -> real `<hostWood>_hanging_sign[rotation=0..15, attached=..., waterlogged=...]`
+         * - Wall hanging sign -> real `<hostWood>_wall_hanging_sign[facing=..., waterlogged=...]`
          */
-        fun collider(): BlockSelectorScope.() -> BlockData = {
-            SharedPlantColliders.pitcherCropTop()
+        fun collider(hostWood: SignHostWood = SignHostWood.WARPED): BlockSelectorScope.() -> BlockData = {
+            val attachFace = getPropertyValueOrNull(ATTACH_FACE) ?: FaceAttachable.AttachedFace.CEILING
+            val waterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            val rawFacing = getPropertyValueOrNull(FACING_ROTATION)
+                ?: getPropertyValueOrNull(FACING_HORIZONTAL)
+                ?: BlockFace.SOUTH
+            if (attachFace == FaceAttachable.AttachedFace.WALL) {
+                (hostWood.wallHangingBlock.get().createBlockData() as BukkitWallHangingSign).apply {
+                    facing = toCardinalFace(rawFacing)
+                    isWaterlogged = waterlogged
+                }
+            } else {
+                (hostWood.hangingBlock.get().createBlockData() as BukkitHangingSign).apply {
+                    rotation = rawFacing
+                    isAttached = getPropertyValueOrNull(ATTACHED) == true
+                    isWaterlogged = waterlogged
+                }
+            }
         }
         
     }

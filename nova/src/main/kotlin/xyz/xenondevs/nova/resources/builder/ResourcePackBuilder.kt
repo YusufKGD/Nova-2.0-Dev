@@ -30,6 +30,7 @@ import xyz.xenondevs.nova.resources.builder.ResourceFilter.Type
 import xyz.xenondevs.nova.resources.builder.task.AtlasTask
 import xyz.xenondevs.nova.resources.builder.task.BlockModelTask
 import xyz.xenondevs.nova.resources.builder.task.BlockStateContent
+import xyz.xenondevs.nova.resources.builder.task.BoatPackTask
 import xyz.xenondevs.nova.resources.builder.task.BossBarOverlayTask
 import xyz.xenondevs.nova.resources.builder.task.BuildStage
 import xyz.xenondevs.nova.resources.builder.task.CharSizeCalculator
@@ -48,6 +49,7 @@ import xyz.xenondevs.nova.resources.builder.task.NoHandAnimationTask
 import xyz.xenondevs.nova.resources.builder.task.PackBuildData
 import xyz.xenondevs.nova.resources.builder.task.PackMcMetaTask
 import xyz.xenondevs.nova.resources.builder.task.PackTask
+import xyz.xenondevs.nova.resources.builder.task.SignGuiTask
 import xyz.xenondevs.nova.resources.builder.task.SoundOverridesContent
 import xyz.xenondevs.nova.resources.builder.task.TextureContent
 import xyz.xenondevs.nova.resources.builder.task.TextureIconContent
@@ -168,6 +170,8 @@ class ResourcePackBuilder internal constructor(
                 registerTask(::WailaTask)
                 registerTask(::BlockModelTask)
                 registerTask(::VanillaBlockModelOverrideTask)
+                registerTask(::SignGuiTask)
+                registerTask(::BoatPackTask)
                 registerTask(::EntityVariantTask)
                 registerTask(::EquipmentTask)
                 registerTask(::ExtractTask)

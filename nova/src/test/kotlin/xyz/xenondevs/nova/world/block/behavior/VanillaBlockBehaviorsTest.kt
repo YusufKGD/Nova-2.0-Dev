@@ -501,7 +501,7 @@ class VanillaBlockBehaviorsTest {
     @Test
     fun `audited backing pools, wall degenerate-state guard, and plant categories are bootstrap-safe`() {
         // Shaped pools route cleanly to audited shared colliders without risky unwaxed-copper or wooden door real slots
-        assertEquals(17, ShapedBackingPool.entries.size)
+        assertEquals(21, ShapedBackingPool.entries.size)
         for (pool in ShapedBackingPool.entries) {
             assertTrue(pool.slots.isEmpty(), "Expected no risky real slots in ${pool.name}")
         }

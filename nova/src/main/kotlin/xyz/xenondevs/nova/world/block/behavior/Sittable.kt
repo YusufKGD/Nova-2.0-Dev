@@ -9,6 +9,8 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.block.data.BlockData
+import org.bukkit.block.data.Waterlogged
 import org.bukkit.entity.ArmorStand
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
@@ -25,11 +27,14 @@ import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.initialize.DisableFun
 import xyz.xenondevs.nova.initialize.InternalInit
 import xyz.xenondevs.nova.initialize.InternalInitStage
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.registerEvents
 import xyz.xenondevs.nova.util.runTask
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -97,6 +102,19 @@ open class Sittable(
     }
     
     companion object : Sittable() {
+        
+        /**
+         * Creates a bootstrap-safe non-occluding chair/stool collider `stateSelector` for
+         * `NovaBlockBuilder.entityBacked` using `minecraft:heavy_core` (`8x8x8` centered seat
+         * collision box with zero worldgen and zero bottom-face floor culling).
+         */
+        fun collider(): BlockSelectorScope.() -> BlockData = {
+            BlockTypeEntries.HEAVY_CORE.get().createBlockData().also { data ->
+                if (data is Waterlogged) {
+                    data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+                }
+            }
+        }
         
         /**
          * Rotates a local [SeatOffset] (defined for [BlockFace.NORTH]) into world-space `(dx, dy, dz)`
@@ -178,11 +196,13 @@ internal object SeatManager : Listener {
         }
         
         val [rel, yaw] = Sittable.resolveWorldOffset(offset, facing)
-        // Marker ArmorStand passenger anchor sits ~0.25 blocks above the stand origin in MC
+        // Marker ArmorStand (0x0) has passenger attachment Y = 0.0 and Player has vehicle attachment
+        // Y = 0.6 (matching the player's sitting-pose pelvis offset), so spawning the marker directly
+        // at block.y + rel.y seats the player flush on top of the cushion at height rel.y.
         val spawnLoc = Location(
             block.world,
             block.x + 0.5 + rel.x,
-            block.y + rel.y - 0.25,
+            block.y + rel.y,
             block.z + 0.5 + rel.z,
             yaw,
             0f

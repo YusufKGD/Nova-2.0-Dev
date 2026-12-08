@@ -11,6 +11,7 @@ import net.minecraft.world.level.block.TntBlock
 import org.bukkit.GameMode
 import org.bukkit.Registry
 import org.bukkit.Sound
+import org.bukkit.SoundCategory
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.craftbukkit.event.CraftEventFactory
@@ -180,6 +181,7 @@ class Igniting(
                 return InteractionResult.Pass
             if (TntBlock.prime(serverLevel, pos, player.serverPlayer, itemStack.unwrap())) {
                 serverLevel.setBlock(pos, Blocks.AIR.defaultBlockState(), 11)
+                playBlockIgniteSound(player, block, face, excludeOthers = false)
                 logic.onIgniteBlock(player, itemStack.clone(), block, face)
                 return InteractionResult.Success(swing = true, action = createItemAction(player))
             }
@@ -192,8 +194,23 @@ class Igniting(
         if (result !is InteractionResult.Success)
             return result
 
+        // Items.FLINT_AND_STEEL.useOn broadcasts sound with exclude = player (assuming vanilla client prediction),
+        // so custom Nova items sent as non-flint-and-steel must play the ignite sound explicitly to the player.
+        playBlockIgniteSound(player, block, face, excludeOthers = true)
         logic.onIgniteBlock(player, itemStack.clone(), block, face)
         return result.copy(action = createItemAction(player))
+    }
+
+    private fun playBlockIgniteSound(player: Player, block: Block, face: BlockFace, excludeOthers: Boolean) {
+        val soundKey = igniteSoundKey ?: return
+        val target = block.getRelative(face)
+        val loc = target.location.add(0.5, 0.5, 0.5)
+        val pitch = block.world.serverLevel.random.nextFloat() * 0.4f + 0.8f
+        if (excludeOthers) {
+            player.playSound(loc, soundKey.asString(), SoundCategory.BLOCKS, 1.0f, pitch)
+        } else {
+            block.world.playSound(loc, soundKey.asString(), SoundCategory.BLOCKS, 1.0f, pitch)
+        }
     }
 
     override fun useOnEntity(itemStack: ItemStack, entity: Entity, ctx: Context<EntityInteract>): InteractionResult {

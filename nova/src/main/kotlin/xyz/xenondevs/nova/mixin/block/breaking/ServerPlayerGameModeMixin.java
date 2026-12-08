@@ -55,6 +55,8 @@ abstract class ServerPlayerGameModeMixin {
     
     @Unique
     private int nova$breakCooldownUntil;
+    @Unique
+    private int nova$breakEffectTick;
     
     @ModifyVariable(
         method = "handleBlockBreakAction",
@@ -85,6 +87,7 @@ abstract class ServerPlayerGameModeMixin {
         int sequence,
         CallbackInfo ci
     ) {
+        nova$breakEffectTick = 0;
         if (nova$breakCooldownUntil > destroyProgressStart)
             destroyProgressStart = nova$breakCooldownUntil;
     }
@@ -112,6 +115,7 @@ abstract class ServerPlayerGameModeMixin {
         if (progress >= 1.0F) {
             isDestroyingBlock = false;
             lastSentState = -1;
+            nova$breakEffectTick = 0;
             level.destroyBlockProgress(player.getId(), destroyPos, -1);
             destroyBlock(destroyPos);
             nova$breakCooldownUntil = gameTicks + BREAK_COOLDOWN_TICKS + 1;
@@ -119,7 +123,9 @@ abstract class ServerPlayerGameModeMixin {
             return;
         }
         
-        BlockBreaking.handleBreakTickEffects(player, level, destroyPos, destroyDirection, blockState, ticksSpentDestroying);
+        // Use a strictly monotonic per-tick counter instead of ticksSpentDestroying, because Paper's
+        // getLagCompensationTick() can advance gameTicks by 2 on a slow tick and skip multiples of 4.
+        BlockBreaking.handleBreakTickEffects(player, level, destroyPos, destroyDirection, blockState, nova$breakEffectTick++);
     }
     
     @WrapOperation(
@@ -184,6 +190,7 @@ abstract class ServerPlayerGameModeMixin {
     
     @Inject(method = "setLevel", at = @At("HEAD"))
     private void cancelBreakOnWorldChange(ServerLevel newLevel, CallbackInfo ci) {
+        nova$breakEffectTick = 0;
         if (isDestroyingBlock) {
             isDestroyingBlock = false;
             lastSentState = -1;

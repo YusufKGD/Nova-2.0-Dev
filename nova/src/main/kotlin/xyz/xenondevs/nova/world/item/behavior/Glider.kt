@@ -11,6 +11,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityToggleGlideEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.ItemType
 import xyz.xenondevs.commons.provider.Provider
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.initialize.InternalInit
@@ -67,6 +68,9 @@ object Glider : ItemBehavior {
         )
     )
     
+    override fun modifyClientSideItemType(player: Player?, server: ItemStack, client: ItemType): ItemType =
+        ItemType.ELYTRA
+    
 }
 
 /**
@@ -92,6 +96,9 @@ class GliderBehavior(
             ItemTypeTags.ENCHANTABLE_DURABILITY
         )
     )
+    
+    override fun modifyClientSideItemType(player: Player?, server: ItemStack, client: ItemType): ItemType =
+        ItemType.ELYTRA
     
 }
 

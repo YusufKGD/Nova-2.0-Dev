@@ -3,6 +3,7 @@ package xyz.xenondevs.nova.resources.builder.layout.block
 import org.bukkit.Axis
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Waterlogged
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.world.block.behavior.Button
 import xyz.xenondevs.nova.world.block.behavior.DirectionalAttached
 import xyz.xenondevs.nova.world.block.behavior.Door
@@ -151,6 +152,30 @@ enum class ShapedBackingPool(
     ),
 
     /**
+     * Progressive 6-way crystal buds & clusters matching vanilla amethyst geometry:
+     * small (`8x3x8`), medium (`10x4x10`), large (`10x5x10`), and full cluster (`10x7x10`).
+     */
+    SMALL_BUD(
+        slots = emptyList(),
+        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.SMALL_AMETHYST_BUD)
+    ),
+
+    MEDIUM_BUD(
+        slots = emptyList(),
+        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.MEDIUM_AMETHYST_BUD)
+    ),
+
+    LARGE_BUD(
+        slots = emptyList(),
+        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.LARGE_AMETHYST_BUD)
+    ),
+
+    CLUSTER(
+        slots = emptyList(),
+        fallbackStateSelector = DirectionalAttached.collider(BlockTypeEntries.AMETHYST_CLUSTER)
+    ),
+
+    /**
      * 3-axis thin rods / chains (`3x16x3`): shared configurable craftable chain collider
      * (default `waxed_weathered_copper_chain`, zero worldgen).
      */
@@ -176,8 +201,8 @@ enum class ShapedBackingPool(
     ),
     
     /**
-     * Standing and wall signs: floor standing uses `pitcher_crop[half=upper, age=4]` (`10x15x10`
-     * centered, non-solid), wall sign uses flush wall `BackingBlockConfig.button()` (non-solid).
+     * Standing and wall signs: backed by real vanilla `warped_sign` / `warped_wall_sign`
+     * (zero worldgen, exact vanilla hitboxes, native `SignBlockEntity` text rendering, custom GUI silhouette).
      */
     SIGN(
         slots = emptyList(),
@@ -185,8 +210,8 @@ enum class ShapedBackingPool(
     ),
     
     /**
-     * Ceiling and wall hanging signs: uses `pitcher_crop[half=upper, age=4]` (`10x15x10` centered,
-     * non-solid, covering both the hanging board and chains).
+     * Ceiling and wall hanging signs: backed by real vanilla `warped_hanging_sign` / `warped_wall_hanging_sign`
+     * (zero worldgen, exact vanilla hitboxes, native `SignBlockEntity` text rendering, custom GUI silhouette).
      */
     HANGING_SIGN(
         slots = emptyList(),

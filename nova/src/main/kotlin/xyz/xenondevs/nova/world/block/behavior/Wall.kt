@@ -255,10 +255,19 @@ open class Wall : BlockBehavior {
             val hasSouth = south != BukkitWall.Height.NONE
             val hasWest = west != BukkitWall.Height.NONE
 
-            // Straight north-south or straight east-west wall without post overhead lowers its post
+            // Straight north-south or straight east-west wall without post overhead lowers its post.
+            // If both opposite sides are already TALL (e.g. another wall or full block stacked directly above),
+            // stay flush with no protruding center post (matching vanilla WallBlock.shouldRaisePost).
             val straightNS = hasNorth && hasSouth && !hasEast && !hasWest
             val straightEW = hasEast && hasWest && !hasNorth && !hasSouth
-            if (straightNS || straightEW) {
+            if (straightNS) {
+                if (north == BukkitWall.Height.TALL && south == BukkitWall.Height.TALL)
+                    return false
+                return aboveCoversPost
+            }
+            if (straightEW) {
+                if (east == BukkitWall.Height.TALL && west == BukkitWall.Height.TALL)
+                    return false
                 return aboveCoversPost
             }
             return true

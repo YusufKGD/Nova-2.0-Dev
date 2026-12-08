@@ -28,9 +28,9 @@ import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
-import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.BlockUtils
 import xyz.xenondevs.nova.util.nmsBlockState
@@ -275,17 +275,22 @@ open class Multiface(
         }
 
         /**
-         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` using
-         * shared zero-worldgen plant colliders (`dead_tube_coral[waterlogged=true]` when
-         * waterlogged, `torchflower_crop[age=0]` otherwise) so natural cave `glow_lichen` is
-         * never stolen.
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` stealing
+         * `minecraft:glow_lichen`'s illegal all-faces-false states (`north=false, south=false,
+         * east=false, west=false, up=false, down=false`, `waterlogged=false|true`), which never
+         * occur naturally in vanilla worldgen or survival.
          */
         fun collider(): BlockSelectorScope.() -> BlockData = {
-            if (getPropertyValueOrNull(WATERLOGGED) == true) {
-                SharedPlantColliders.deadCoralWaterlogged()
-            } else {
-                SharedPlantColliders.torchflowerCropYoung()
+            val data = BlockTypeEntries.GLOW_LICHEN.get().createBlockData()
+            if (data is MultipleFacing) {
+                for (face in data.allowedFaces) {
+                    data.setFace(face, false)
+                }
             }
+            if (data is Waterlogged) {
+                data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+            }
+            data
         }
 
         /**

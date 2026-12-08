@@ -35,6 +35,7 @@ import xyz.xenondevs.nova.serialization.kotlinx.KeySerializer
 import xyz.xenondevs.nova.ui.overlay.guitexture.GuiTexture
 import xyz.xenondevs.nova.world.block.state.model.BlockModelProvider
 import xyz.xenondevs.nova.world.block.state.model.DisplayEntityBlockModelProvider
+import xyz.xenondevs.nova.world.entity.boat.BoatDisplayModels
 import xyz.xenondevs.nova.world.item.Equipment
 
 /**
@@ -219,6 +220,18 @@ internal object ResourceLookups {
      */
     var soundOverrides: Set<String>
         by soundOverridesLookup
+    
+    /**
+     * Lookup for generated custom boat display item models (`body`, `leftPaddle`, `rightPaddle`).
+     */
+    val boatModelsLookup: MutableProvider<Map<String, BoatDisplayModels>> =
+        resourceLookup("boat_models", MapSerializer(serializer<String>(), BoatDisplayModels.serializer()), emptyMap())
+    
+    /**
+     * Map of boat key (`"vanilla:boat"`, `"vanilla:chest_boat"`, or custom item key) to display models.
+     */
+    var boatModels: Map<String, BoatDisplayModels>
+        by boatModelsLookup
     
     private fun <T : Any> resourceLookup(key: String, serializer: KSerializer<T>, default: T? = null): MutableProvider<T> {
         val provider = mutableProvider<T> { loadAll(key) }

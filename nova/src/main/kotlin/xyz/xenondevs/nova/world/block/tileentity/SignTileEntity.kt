@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
 import net.minecraft.world.item.DyeColor as NmsDyeColor
 import net.minecraft.world.level.block.entity.SignTextSlot
+import net.minecraft.world.level.block.SignBlock as NmsSignBlock
 import org.bukkit.Color
 import org.bukkit.DyeColor
 import org.bukkit.GameEvent
@@ -27,6 +28,7 @@ import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.packetentity.PacketTextDisplay
 import xyz.xenondevs.nova.packetentity.hasShadow
 import xyz.xenondevs.nova.packetentity.packetTextDisplay
+import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.runTask
 import xyz.xenondevs.nova.util.runTaskLater
 import xyz.xenondevs.nova.util.serverPlayer
@@ -39,6 +41,7 @@ import xyz.xenondevs.nova.world.block.behavior.HangingSign
 import xyz.xenondevs.nova.world.block.behavior.Sign
 import xyz.xenondevs.nova.world.block.behavior.SignFaceLayout
 import xyz.xenondevs.nova.world.block.behavior.SignTextLayout
+import xyz.xenondevs.nova.world.block.logic.PacketBlocks
 import xyz.xenondevs.nova.world.block.logic.SignEditorManager
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.ATTACH_FACE
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
@@ -157,8 +160,8 @@ open class SignTileEntity(
         val openOnPlace = signBehavior?.openEditorOnPlace ?: true
         if (!openOnPlace || isWaxed)
             return
-        // Schedule 1 tick later so the block placement packet finishes arriving before opening the editor
-        runTaskLater(1L) {
+        // Schedule 2 ticks later so the block placement packet finishes arriving before opening the editor
+        runTaskLater(2L) {
             if (isEnabled && player.isOnline && player.world == block.world) {
                 SignEditorManager.openEditor(player, this, SignTextSlot.FRONT)
             }
@@ -167,20 +170,26 @@ open class SignTileEntity(
     
     override fun handleEnable() {
         super.handleEnable()
+        SignEditorManager.registerRealSign(this)
         refreshDisplays()
     }
     
     override fun handleDisable() {
+        SignEditorManager.unregisterRealSign(this)
         SignEditorManager.closeEditorsFor(block)
         removeDisplays()
         super.handleDisable()
     }
     
     override fun handleBreak(ctx: Context<BlockBreak>) {
+        SignEditorManager.unregisterRealSign(this)
         SignEditorManager.closeEditorsFor(block)
         removeDisplays()
         super.handleBreak(ctx)
     }
+    
+    internal fun usesNativeSignBacking(): Boolean =
+        PacketBlocks.getClientSideState(currentState().nmsBlockState).block is NmsSignBlock
     
     private fun currentState(): NovaBlockState =
         (block.blockData as? NovaBlockState) ?: blockState
@@ -312,11 +321,19 @@ open class SignTileEntity(
     }
     
     /**
-     * Spawns, updates, or despawns the front and back [PacketTextDisplay] entities to match the current sign text.
+     * Synchronizes sign text to clients: when backed by a real vanilla sign block, broadcasts a native
+     * `ClientboundBlockEntityDataPacket` so the client's own `SignRenderer` draws crisp vanilla text;
+     * otherwise falls back to reactive front and back [PacketTextDisplay] entities.
      */
     fun refreshDisplays() {
         if (!isEnabled)
             return
+        
+        if (usesNativeSignBacking()) {
+            removeDisplays()
+            SignEditorManager.broadcastSignData(this)
+            return
+        }
         
         val attachFace = currentAttachFace()
         val facing = currentFacing()

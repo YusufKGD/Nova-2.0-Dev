@@ -12,11 +12,12 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
+import org.bukkit.block.data.Waterlogged
 import org.bukkit.block.data.type.Stairs as BukkitStairs
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
-import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
+import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.util.BlockFaceUtils
 import xyz.xenondevs.nova.util.axis
@@ -131,20 +132,32 @@ open class Sofa(
             }
 
         /**
-         * Creates a bootstrap-safe stair-shaped collider `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * using the configured stair backing block (`resource_pack.generation.backing_blocks.stairs`,
-         * defaulting to `minecraft:end_stone_brick_stairs`) so players get accurate seat + backrest collision boxes.
+         * Creates a bootstrap-safe non-occluding collider `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using `minecraft:waxed_weathered_copper_grate` (zero worldgen, waterloggable, `noOcclusion` so the
+         * floor block beneath furniture with legs is never face-culled into an X-ray hole).
          */
         fun collider(): BlockSelectorScope.() -> BlockData = {
-            applySofaProperties(BackingBlockConfig.stairs())
+            BlockTypeEntries.WAXED_WEATHERED_COPPER_GRATE.get().createBlockData().also { data ->
+                if (data is Waterlogged) {
+                    data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+                }
+            }
         }
 
         /**
-         * Creates a bootstrap-safe stair-shaped collider `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * using an explicit vanilla stair [baseBlock].
+         * Creates a bootstrap-safe collider `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using an explicit vanilla [baseBlock].
          */
         fun collider(baseBlock: RegistryEntry.Paper<BlockType>): BlockSelectorScope.() -> BlockData = {
-            applySofaProperties(baseBlock.get().createBlockData() as BukkitStairs)
+            val data = baseBlock.get().createBlockData()
+            if (data is BukkitStairs) {
+                applySofaProperties(data)
+            } else {
+                if (data is Waterlogged) {
+                    data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
+                }
+                data
+            }
         }
 
         private fun BlockSelectorScope.applySofaProperties(data: BukkitStairs): BukkitStairs {
