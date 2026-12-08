@@ -42,6 +42,11 @@ import xyz.xenondevs.nova.world.item.logic.PacketItems
 import xyz.xenondevs.nova.world.item.name
 import xyz.xenondevs.nova.world.item.recipe.ComplexTest
 import xyz.xenondevs.nova.world.item.recipe.CustomRecipeChoice
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.registries.Registries
+import net.minecraft.tags.TagKey as NmsTagKey
+import xyz.xenondevs.nova.util.identifier
+import xyz.xenondevs.nova.world.item.recipe.ItemTagTest
 import xyz.xenondevs.nova.world.item.recipe.ItemTypeTest
 import xyz.xenondevs.nova.world.item.recipe.NovaNameTest
 import xyz.xenondevs.nova.world.item.recipe.TagTest
@@ -142,6 +147,9 @@ object ItemUtils {
                 if (id.startsWith("#")) {
                     val tagName = NamespacedKey.fromString(id.substringAfter('#'))
                         ?: throw IllegalArgumentException("Malformed tag: $id")
+                    val nmsTagKey = NmsTagKey.create(Registries.ITEM, tagName.identifier)
+                    if (BuiltInRegistries.ITEM.get(nmsTagKey).isPresent)
+                        return@map ItemTagTest(nmsTagKey)
                     val tag = Bukkit.getTag(Tag.REGISTRY_ITEMS, tagName, Material::class.java)
                         ?: throw IllegalArgumentException("Invalid tag: $id")
                     return@map TagTest(tag)

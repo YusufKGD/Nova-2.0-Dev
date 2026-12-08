@@ -95,7 +95,8 @@ open class Bush(
         if (direction == BlockFace.DOWN) {
             val stackedOnSelf = stackable &&
                     (neighborState as? NovaBlockState)?.blockType == state.blockType
-            if (!stackedOnSelf && !isValidSoilData(neighborState) && customSoilCheck?.invoke(neighbor) != true) {
+            val validSoil = if (customSoilCheck != null) customSoilCheck.invoke(neighbor) else isValidSoilData(neighborState)
+            if (!stackedOnSelf && !validSoil) {
                 BlockUtils.playBreakEffects(state, block, null)
                 return BlockType.AIR.createBlockData()
             }

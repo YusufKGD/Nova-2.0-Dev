@@ -106,7 +106,12 @@ class ExtractTask(private val builder: ResourcePackBuilder) : PackTask {
         assetPack.texturesDir?.let { extractDir(it, "textures") }
         assetPack.fontsDir?.let { extractDir(it, "font") }
         assetPack.soundsDir?.let { extractDir(it, "sounds") }
-        assetPack.soundsFile?.copyTo(namespaceDir.resolve("sounds.json"))
+        assetPack.soundsFile?.let { soundsFile ->
+            if (fileFilter("$namespace/sounds.json")) {
+                namespaceDir.createDirectories()
+                soundsFile.copyTo(namespaceDir.resolve("sounds.json"), overwrite = true)
+            }
+        }
     }
     
 }

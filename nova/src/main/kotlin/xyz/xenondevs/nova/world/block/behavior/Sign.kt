@@ -9,9 +9,11 @@ import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.FaceAttachable
 import org.bukkit.block.sign.Side
 import org.bukkit.entity.Player
+import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.ContextParamResolver
 import xyz.xenondevs.nova.context.intention.BlockPlace
+import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BackingBlockConfig
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
@@ -22,9 +24,13 @@ import xyz.xenondevs.nova.world.block.FluidFlowMode
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.blockType
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.ATTACHED
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.ATTACH_FACE
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_ROTATION
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
+import kotlin.math.cos
+import kotlin.math.sin
 import xyz.xenondevs.nova.world.block.tileentity.SignTileEntity
 
 /**
@@ -124,12 +130,18 @@ data class SignTextLayout(
 open class Sign(
     val textLayout: SignTextLayout = SignTextLayout.VANILLA_SIGN,
     val openEditorOnPlace: Boolean = true,
-    val waterloggable: Boolean = true
+    val waterloggable: Boolean = true,
+    val rotation16: Boolean = false
 ) : BlockBehavior {
     
     override val stateProperties: Set<BlockStateProperty<*>>
-        get() = if (waterloggable) setOf(ATTACH_FACE, FACING_HORIZONTAL, WATERLOGGED)
-        else setOf(ATTACH_FACE, FACING_HORIZONTAL)
+        get() = buildSet {
+            add(ATTACH_FACE)
+            add(if (rotation16) FACING_ROTATION else FACING_HORIZONTAL)
+            if (waterloggable) add(WATERLOGGED)
+        }
+    
+    override val tags = provider(setOf(BlockTypeTags.SIGNS, BlockTypeTags.ALL_SIGNS))
     
     override val defaultFluidFlowMode: (BlockSelectorScope.() -> FluidFlowMode)?
         get() = if (waterloggable) ({ FluidFlowMode.WATERLOG_OUT }) else null
@@ -146,7 +158,7 @@ open class Sign(
             }
             
             FaceAttachable.AttachedFace.WALL -> {
-                val facing = state[FACING_HORIZONTAL] ?: BlockFace.NORTH
+                val facing = state[FACING_HORIZONTAL] ?: state[FACING_ROTATION]?.let(::toCardinalFace) ?: BlockFace.NORTH
                 val wall = block.getRelative(facing.oppositeFace)
                 !wall.isEmpty && !wall.isLiquid && wall.blockData.isFaceSturdy(facing, BlockSupport.FULL)
             }
@@ -161,12 +173,11 @@ open class Sign(
         ctx: ContextParamResolver<BlockPlace>
     ): NovaBlockState {
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
-        val playerFacing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
-            ?.calculateYaw()
-            ?.let(BlockFaceUtils::toCartesianFace)
-            ?: BlockFace.NORTH
+        val rawYaw = ctx.resolve(BlockPlace.SOURCE_DIRECTION)?.calculateYaw()
+        val playerFacing = rawYaw?.let(BlockFaceUtils::toCartesianFace) ?: BlockFace.NORTH
         // Standing sign front faces TOWARD the placing player
         val towardPlayer = playerFacing.oppositeFace
+        val towardPlayer16 = rawYaw?.let(BlockFaceUtils::toFace)?.oppositeFace ?: towardPlayer
         
         val orderedFaces = buildList {
             if (clickedFace != null && clickedFace != BlockFace.DOWN) add(clickedFace)
@@ -182,10 +193,10 @@ open class Sign(
         
         for (face in orderedFaces) {
             val attachFace = if (face == BlockFace.UP) FaceAttachable.AttachedFace.FLOOR else FaceAttachable.AttachedFace.WALL
-            val facing = if (attachFace == FaceAttachable.AttachedFace.WALL) face else towardPlayer
+            val facing = if (attachFace == FaceAttachable.AttachedFace.WALL) face else if (rotation16) towardPlayer16 else towardPlayer
             val candidate = state.clone().apply {
                 this[ATTACH_FACE] = attachFace
-                this[FACING_HORIZONTAL] = facing
+                if (rotation16) this[FACING_ROTATION] = facing else this[FACING_HORIZONTAL] = facing
                 if (waterloggable) this[WATERLOGGED] = waterlogged
             }
             if (canSurvive(block, candidate))
@@ -194,7 +205,7 @@ open class Sign(
         
         return state.clone().apply {
             this[ATTACH_FACE] = FaceAttachable.AttachedFace.FLOOR
-            this[FACING_HORIZONTAL] = towardPlayer
+            if (rotation16) this[FACING_ROTATION] = towardPlayer16 else this[FACING_HORIZONTAL] = towardPlayer
             if (waterloggable) this[WATERLOGGED] = waterlogged
         }
     }
@@ -209,7 +220,7 @@ open class Sign(
         val attachFace = state[ATTACH_FACE] ?: FaceAttachable.AttachedFace.FLOOR
         val supportDir = when (attachFace) {
             FaceAttachable.AttachedFace.FLOOR -> BlockFace.DOWN
-            FaceAttachable.AttachedFace.WALL -> (state[FACING_HORIZONTAL] ?: BlockFace.NORTH).oppositeFace
+            FaceAttachable.AttachedFace.WALL -> (state[FACING_HORIZONTAL] ?: state[FACING_ROTATION]?.let(::toCardinalFace) ?: BlockFace.NORTH).oppositeFace
             FaceAttachable.AttachedFace.CEILING -> return BlockType.AIR.createBlockData()
         }
         if (dir == supportDir && !canSurvive(block, state)) {
@@ -225,28 +236,84 @@ open class Sign(
          * Determines whether [player] is looking at the [Side.FRONT] or [Side.BACK] of a sign
          * facing [signFacing] at [block].
          */
-        fun resolveSidePlayerIsFacing(block: Block, signFacing: BlockFace, player: Player): Side {
+        fun resolveSidePlayerIsFacing(block: Block, signFacing: BlockFace, player: Player): Side =
+            resolveSidePlayerIsFacing(block, signFacing, FaceAttachable.AttachedFace.FLOOR, player)
+
+        /**
+         * Determines whether [player] is looking at the [Side.FRONT] or [Side.BACK] of a sign,
+         * accounting for wall-sign board offset so standing close to a wall sign always targets [Side.FRONT].
+         */
+        fun resolveSidePlayerIsFacing(
+            block: Block,
+            signFacing: BlockFace,
+            attachFace: FaceAttachable.AttachedFace,
+            player: Player
+        ): Side {
+            val [nx, nz] = facingToDirectionVector(signFacing)
+            val boardOffset = if (attachFace == FaceAttachable.AttachedFace.WALL) -0.4167 else 0.0
             val eye = player.eyeLocation
-            val dx = eye.x - (block.x + 0.5)
-            val dz = eye.z - (block.z + 0.5)
-            return resolveSideFromDelta(signFacing, dx, dz)
+            val dx = eye.x - (block.x + 0.5 + nx * boardOffset)
+            val dz = eye.z - (block.z + 0.5 + nz * boardOffset)
+            return resolveSideFromVector(nx, nz, dx, dz)
         }
         
         internal fun resolveSideFromDelta(signFacing: BlockFace, dx: Double, dz: Double): Side {
-            val dot = dx * signFacing.modX + dz * signFacing.modZ
+            val [nx, nz] = facingToDirectionVector(signFacing)
+            return resolveSideFromVector(nx, nz, dx, dz)
+        }
+
+        private fun resolveSideFromVector(nx: Double, nz: Double, dx: Double, dz: Double): Side {
+            val dot = dx * nx + dz * nz
             return if (dot >= 0.0) Side.FRONT else Side.BACK
         }
         
         /**
-         * Maps a horizontal [BlockFace] onto the yaw angle (degrees) for a `TextDisplay` whose front
-         * face points along that direction (`SOUTH = 0`, `WEST = 90`, `NORTH = 180`, `EAST = -90`).
+         * Maps any 4-way or 16-angle horizontal [BlockFace] onto the yaw angle (degrees) for a `TextDisplay`
+         * whose front face points along that direction (`SOUTH = 0`, `WEST = 90`, `NORTH = 180`, `EAST = -90`).
          */
-        fun facingToTextYaw(facing: BlockFace): Float = when (facing) {
-            BlockFace.SOUTH -> 0f
-            BlockFace.WEST -> 90f
-            BlockFace.NORTH -> 180f
-            BlockFace.EAST -> -90f
-            else -> 0f
+        fun facingToTextYaw(facing: BlockFace): Float {
+            val rot16 = faceToRotation16(facing)
+            val raw = rot16 * 22.5f
+            return if (raw > 180f) raw - 360f else raw
+        }
+
+        /**
+         * Returns the unit `(x, z)` direction vector pointing out of the front face for any 4-way or 16-angle [BlockFace].
+         */
+        fun facingToDirectionVector(facing: BlockFace): Pair<Double, Double> {
+            val yawRad = Math.toRadians(facingToTextYaw(facing).toDouble())
+            return Pair(-sin(yawRad), cos(yawRad))
+        }
+
+        /**
+         * Converts a 16-angle [BlockFace] to vanilla MC `ROTATION_16` (`0` = SOUTH, `4` = WEST, `8` = NORTH, `12` = EAST).
+         */
+        fun faceToRotation16(facing: BlockFace): Int = when (facing) {
+            BlockFace.SOUTH -> 0
+            BlockFace.SOUTH_SOUTH_WEST -> 1
+            BlockFace.SOUTH_WEST -> 2
+            BlockFace.WEST_SOUTH_WEST -> 3
+            BlockFace.WEST -> 4
+            BlockFace.WEST_NORTH_WEST -> 5
+            BlockFace.NORTH_WEST -> 6
+            BlockFace.NORTH_NORTH_WEST -> 7
+            BlockFace.NORTH -> 8
+            BlockFace.NORTH_NORTH_EAST -> 9
+            BlockFace.NORTH_EAST -> 10
+            BlockFace.EAST_NORTH_EAST -> 11
+            BlockFace.EAST -> 12
+            BlockFace.EAST_SOUTH_EAST -> 13
+            BlockFace.SOUTH_EAST -> 14
+            BlockFace.SOUTH_SOUTH_EAST -> 15
+            else -> 0
+        }
+
+        internal fun toCardinalFace(face: BlockFace): BlockFace = when (face) {
+            BlockFace.NORTH, BlockFace.NORTH_NORTH_EAST, BlockFace.NORTH_NORTH_WEST -> BlockFace.NORTH
+            BlockFace.EAST, BlockFace.NORTH_EAST, BlockFace.EAST_NORTH_EAST, BlockFace.EAST_SOUTH_EAST -> BlockFace.EAST
+            BlockFace.SOUTH, BlockFace.SOUTH_EAST, BlockFace.SOUTH_SOUTH_EAST, BlockFace.SOUTH_SOUTH_WEST -> BlockFace.SOUTH
+            BlockFace.WEST, BlockFace.SOUTH_WEST, BlockFace.WEST_SOUTH_WEST, BlockFace.WEST_NORTH_WEST, BlockFace.NORTH_WEST -> BlockFace.WEST
+            else -> BlockFace.NORTH
         }
         
         /**
@@ -257,9 +324,12 @@ open class Sign(
         fun collider(): BlockSelectorScope.() -> BlockData = {
             val attachFace = getPropertyValueOrNull(ATTACH_FACE) ?: FaceAttachable.AttachedFace.FLOOR
             if (attachFace == FaceAttachable.AttachedFace.WALL) {
+                val rawFacing = getPropertyValueOrNull(FACING_HORIZONTAL)
+                    ?: getPropertyValueOrNull(FACING_ROTATION)?.let(::toCardinalFace)
+                    ?: BlockFace.NORTH
                 BackingBlockConfig.button().apply {
                     attachedFace = FaceAttachable.AttachedFace.WALL
-                    facing = getPropertyValueOrNull(FACING_HORIZONTAL) ?: BlockFace.NORTH
+                    facing = rawFacing
                     isPowered = false
                 }
             } else {
@@ -283,15 +353,26 @@ open class Sign(
 open class HangingSign(
     textLayout: SignTextLayout = SignTextLayout.VANILLA_HANGING_SIGN,
     openEditorOnPlace: Boolean = true,
-    waterloggable: Boolean = true
-) : Sign(textLayout, openEditorOnPlace, waterloggable) {
+    waterloggable: Boolean = true,
+    rotation16: Boolean = false
+) : Sign(textLayout, openEditorOnPlace, waterloggable, rotation16) {
+    
+    override val stateProperties: Set<BlockStateProperty<*>>
+        get() = buildSet {
+            add(ATTACH_FACE)
+            add(if (rotation16) FACING_ROTATION else FACING_HORIZONTAL)
+            if (rotation16) add(ATTACHED)
+            if (waterloggable) add(WATERLOGGED)
+        }
+    
+    override val tags = provider(setOf(BlockTypeTags.ALL_HANGING_SIGNS, BlockTypeTags.ALL_SIGNS))
     
     override fun canSurvive(block: Block, state: NovaBlockState): Boolean {
         val attachFace = state[ATTACH_FACE] ?: FaceAttachable.AttachedFace.CEILING
         return when (attachFace) {
             FaceAttachable.AttachedFace.CEILING -> hasCeilingSupport(block)
             FaceAttachable.AttachedFace.WALL -> {
-                val facing = state[FACING_HORIZONTAL] ?: BlockFace.NORTH
+                val facing = state[FACING_HORIZONTAL] ?: state[FACING_ROTATION]?.let(::toCardinalFace) ?: BlockFace.NORTH
                 hasWallBarSupport(block, facing)
             }
             FaceAttachable.AttachedFace.FLOOR -> false
@@ -304,18 +385,23 @@ open class HangingSign(
         ctx: ContextParamResolver<BlockPlace>
     ): NovaBlockState {
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)
-        val playerFacing = ctx.resolve(BlockPlace.SOURCE_DIRECTION)
-            ?.calculateYaw()
-            ?.let(BlockFaceUtils::toCartesianFace)
-            ?: BlockFace.NORTH
+        val rawYaw = ctx.resolve(BlockPlace.SOURCE_DIRECTION)?.calculateYaw()
+        val playerFacing = rawYaw?.let(BlockFaceUtils::toCartesianFace) ?: BlockFace.NORTH
         val towardPlayer = playerFacing.oppositeFace
+        val towardPlayer16 = rawYaw?.let(BlockFaceUtils::toFace)?.oppositeFace ?: towardPlayer
         val waterlogged = waterloggable && block.world.getFluidData(block.x, block.y, block.z).fluidType == Fluid.WATER
+        val attached = rotation16 && shouldUseVChains(block, towardPlayer16)
         
         // 1. Clicked bottom of a ceiling/chain/fence block -> try CEILING first
         if (clickedFace == BlockFace.DOWN && hasCeilingSupport(block)) {
             return state.clone().apply {
                 this[ATTACH_FACE] = FaceAttachable.AttachedFace.CEILING
-                this[FACING_HORIZONTAL] = towardPlayer
+                if (rotation16) {
+                    this[FACING_ROTATION] = towardPlayer16
+                    this[ATTACHED] = attached
+                } else {
+                    this[FACING_HORIZONTAL] = towardPlayer
+                }
                 if (waterloggable) this[WATERLOGGED] = waterlogged
             }
         }
@@ -330,7 +416,12 @@ open class HangingSign(
             }
             val wallCandidate = state.clone().apply {
                 this[ATTACH_FACE] = FaceAttachable.AttachedFace.WALL
-                this[FACING_HORIZONTAL] = preferredFront
+                if (rotation16) {
+                    this[FACING_ROTATION] = preferredFront
+                    this[ATTACHED] = false
+                } else {
+                    this[FACING_HORIZONTAL] = preferredFront
+                }
                 if (waterloggable) this[WATERLOGGED] = waterlogged
             }
             if (canSurvive(block, wallCandidate))
@@ -341,7 +432,12 @@ open class HangingSign(
         if (hasCeilingSupport(block)) {
             return state.clone().apply {
                 this[ATTACH_FACE] = FaceAttachable.AttachedFace.CEILING
-                this[FACING_HORIZONTAL] = towardPlayer
+                if (rotation16) {
+                    this[FACING_ROTATION] = towardPlayer16
+                    this[ATTACHED] = attached
+                } else {
+                    this[FACING_HORIZONTAL] = towardPlayer
+                }
                 if (waterloggable) this[WATERLOGGED] = waterlogged
             }
         }
@@ -349,7 +445,12 @@ open class HangingSign(
         for (front in listOf(towardPlayer, rotateCW(towardPlayer), rotateCCW(towardPlayer), playerFacing)) {
             val candidate = state.clone().apply {
                 this[ATTACH_FACE] = FaceAttachable.AttachedFace.WALL
-                this[FACING_HORIZONTAL] = front
+                if (rotation16) {
+                    this[FACING_ROTATION] = front
+                    this[ATTACHED] = false
+                } else {
+                    this[FACING_HORIZONTAL] = front
+                }
                 if (waterloggable) this[WATERLOGGED] = waterlogged
             }
             if (canSurvive(block, candidate))
@@ -358,9 +459,21 @@ open class HangingSign(
         
         return state.clone().apply {
             this[ATTACH_FACE] = FaceAttachable.AttachedFace.CEILING
-            this[FACING_HORIZONTAL] = towardPlayer
+            if (rotation16) {
+                this[FACING_ROTATION] = towardPlayer16
+                this[ATTACHED] = attached
+            } else {
+                this[FACING_HORIZONTAL] = towardPlayer
+            }
             if (waterloggable) this[WATERLOGGED] = waterlogged
         }
+    }
+
+    private fun shouldUseVChains(block: Block, facing16: BlockFace): Boolean {
+        val above = block.getRelative(BlockFace.UP)
+        val fullCeiling = !above.isEmpty && !above.isLiquid && above.blockData.isFaceSturdy(BlockFace.DOWN, BlockSupport.FULL)
+        val diagonal = faceToRotation16(facing16) % 4 != 0
+        return !fullCeiling || diagonal
     }
     
     override fun updateStateOnNeighborChange(

@@ -41,6 +41,7 @@ import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.DISTANCE
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.PERSISTENT
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
+import xyz.xenondevs.nova.world.item.behavior.Shearing
 import xyz.xenondevs.nova.world.item.behavior.Tool
 import xyz.xenondevs.nova.world.item.itemType
 import xyz.xenondevs.nova.world.item.novaItem
@@ -135,7 +136,8 @@ open class Leaves(
         }
         
         BlockUtils.playBreakEffects(state, block, null)
-        block.setBlockData(BlockType.AIR.createBlockData(), true)
+        val replacement = if (state[WATERLOGGED] == true) BlockType.WATER.createBlockData() else BlockType.AIR.createBlockData()
+        block.setBlockData(replacement, true)
     }
     
     override fun getDrops(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>): List<ItemStack> {
@@ -152,6 +154,8 @@ open class Leaves(
         if (item.isEmpty)
             return false
         if (item.itemType == ItemType.SHEARS)
+            return true
+        if (item.novaItem?.hasBehavior(Shearing::class.java) == true)
             return true
         if (item.getEnchantmentLevel(Enchantment.SILK_TOUCH) > 0)
             return true

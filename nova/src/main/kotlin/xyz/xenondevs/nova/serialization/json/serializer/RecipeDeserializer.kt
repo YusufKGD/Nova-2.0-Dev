@@ -4,6 +4,9 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import net.kyori.adventure.key.Key
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.registries.Registries
+import net.minecraft.tags.TagKey as NmsTagKey
 import org.bukkit.Bukkit
 import org.bukkit.Material
 import org.bukkit.NamespacedKey
@@ -29,7 +32,9 @@ import xyz.xenondevs.commons.gson.getStringOrNull
 import xyz.xenondevs.commons.gson.isString
 import xyz.xenondevs.nova.serialization.json.serializer.RecipeDeserializer.Companion.getRecipeKey
 import xyz.xenondevs.nova.serialization.json.serializer.RecipeDeserializer.Companion.parseRecipeChoice
+import xyz.xenondevs.nova.util.identifier
 import xyz.xenondevs.nova.util.item.ItemUtils
+import xyz.xenondevs.nova.util.identifier
 import xyz.xenondevs.nova.util.item.ItemUtils.getItemStack
 import xyz.xenondevs.nova.util.toNamespacedKey
 import java.io.File
@@ -59,7 +64,9 @@ interface RecipeDeserializer<T> {
                         if (it.startsWith('#')) {
                             val tagName = NamespacedKey.fromString(it.substringAfter('#'))
                                 ?: throw IllegalArgumentException("Malformed tag: $it")
-                            return@firstOrNull Bukkit.getTag(Tag.REGISTRY_ITEMS, tagName, Material::class.java) != null
+                            val nmsTagKey = NmsTagKey.create(Registries.ITEM, tagName.identifier)
+                            return@firstOrNull BuiltInRegistries.ITEM.get(nmsTagKey).isPresent
+                                || Bukkit.getTag(Tag.REGISTRY_ITEMS, tagName, Material::class.java) != null
                         } else ItemUtils.isIdRegistered(it.substringBefore('['))
                     } ?: throw IllegalArgumentException("Invalid item id(s): $ids")
             }

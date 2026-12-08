@@ -131,12 +131,12 @@ open class DoubleWaterPlant(
         if (direction.axis == Axis.Y && (half == Bisected.Half.BOTTOM) == (direction == BlockFace.UP)) {
             val other = neighborState as? NovaBlockState
             if (other == null || other.blockType != state.blockType || other[DOUBLE_BLOCK_HALF] == half) {
-                return BlockType.WATER.createBlockData()
+                return BlockType.AIR.createBlockData()
             }
         }
         if (half == Bisected.Half.BOTTOM && direction == BlockFace.DOWN && !isValidFloor(neighbor)) {
             BlockUtils.playBreakEffects(state, block, null)
-            return BlockType.WATER.createBlockData()
+            return BlockType.AIR.createBlockData()
         }
         return state
     }

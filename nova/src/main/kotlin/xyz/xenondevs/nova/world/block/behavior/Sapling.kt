@@ -5,12 +5,15 @@
  */
 package xyz.xenondevs.nova.world.block.behavior
 
+import net.minecraft.tags.BlockTags
+import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import org.bukkit.Bukkit
 import org.bukkit.GameEvent
 import org.bukkit.Particle
 import org.bukkit.SoundCategory
 import org.bukkit.TreeType
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockState
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
@@ -27,11 +30,16 @@ import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
 import xyz.xenondevs.nova.registry.tags.BlockTypeTags
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
+import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.DISTANCE
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.PERSISTENT
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.STAGE
 import xyz.xenondevs.nova.world.item.ItemAction
+import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.novaItem
 import kotlin.random.Random
 
 /**
@@ -100,7 +108,9 @@ open class Sapling(
     
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
+        val isBonemeal = heldItem.type.asItemType() == ItemType.BONE_MEAL ||
+            heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == false
+        if (!isBonemeal)
             return InteractionResult.Pass
         
         val player = ctx[BlockInteract.SOURCE_PLAYER]
@@ -175,7 +185,7 @@ open class Sapling(
          */
         fun set(dx: Int, dy: Int, dz: Int, data: BlockData, onlyIfReplaceable: Boolean = true): Boolean {
             val target = origin.getRelative(dx, dy, dz)
-            if (onlyIfReplaceable && target != origin && !target.isEmpty && !target.blockData.isReplaceable)
+            if (onlyIfReplaceable && target != origin && !isTreeReplaceable(target))
                 return false
             planned[target] = data
             return true
@@ -186,7 +196,13 @@ open class Sapling(
          */
         fun canReplace(dx: Int, dy: Int, dz: Int): Boolean {
             val target = origin.getRelative(dx, dy, dz)
-            return target == origin || target.isEmpty || target.blockData.isReplaceable
+            return target == origin || isTreeReplaceable(target)
+        }
+
+        private fun isTreeReplaceable(target: Block): Boolean {
+            if (target.isEmpty) return true
+            val data = target.blockData
+            return data.isReplaceable || data.nmsBlockState.`is`(BlockTags.LEAVES)
         }
         
         internal fun buildBlockStates(): MutableList<BlockState> =
@@ -226,7 +242,7 @@ open class Sapling(
             if (blockStates.isEmpty())
                 return@Sapling false
             
-            if (fireGrowEvent) {
+            val finalStates = if (fireGrowEvent) {
                 val event = StructureGrowEvent(
                     block.location,
                     eventTreeType,
@@ -240,12 +256,62 @@ open class Sapling(
                 for (placedState in event.blocks) {
                     placedState.update(true, false)
                 }
+                event.blocks
             } else {
                 for (placedState in blockStates) {
                     placedState.update(true, false)
                 }
+                blockStates
             }
+            recalculateTreeLeafDistances(finalStates)
             true
+        }
+
+        private val CARDINAL_FACES = arrayOf(
+            BlockFace.NORTH, BlockFace.EAST, BlockFace.SOUTH, BlockFace.WEST, BlockFace.UP, BlockFace.DOWN
+        )
+
+        private fun recalculateTreeLeafDistances(placedStates: List<BlockState>) {
+            val leafBlocks = ArrayList<Block>()
+            val distances = HashMap<Block, Int>()
+            val queue = ArrayDeque<Block>()
+
+            for (placed in placedStates) {
+                val b = placed.block
+                val nms = b.blockData.nmsBlockState
+                if (nms.`is`(BlockTags.LOGS)) {
+                    distances[b] = 0
+                    queue.add(b)
+                } else if (nms.getOptionalValue(BlockStateProperties.DISTANCE).isPresent) {
+                    leafBlocks.add(b)
+                }
+            }
+            if (leafBlocks.isEmpty())
+                return
+
+            val leafSet = leafBlocks.toHashSet()
+            while (queue.isNotEmpty()) {
+                val current = queue.removeFirst()
+                val nextDist = (distances[current] ?: continue) + 1
+                if (nextDist >= 7)
+                    continue
+                for (face in CARDINAL_FACES) {
+                    val neighbor = current.getRelative(face)
+                    if (neighbor in leafSet && nextDist < (distances[neighbor] ?: 7)) {
+                        distances[neighbor] = nextDist
+                        queue.add(neighbor)
+                    }
+                }
+            }
+
+            for (leaf in leafBlocks) {
+                val dist = distances[leaf] ?: continue
+                val data = leaf.blockData
+                if (data is NovaBlockState && data[PERSISTENT] != true && data[DISTANCE] != dist) {
+                    val updated = data.clone().apply { this[DISTANCE] = dist }
+                    leaf.setBlockData(updated, false)
+                }
+            }
         }
         
         /**

@@ -72,8 +72,11 @@ open class Sittable(
         val player = ctx[BlockInteract.SOURCE_PLAYER] ?: return InteractionResult.Pass
         if (player.isSneaking || player.isInsideVehicle)
             return InteractionResult.Pass
-        if (requireEmptyHand && !ctx[BlockInteract.HELD_ITEM_STACK].isEmpty)
-            return InteractionResult.Pass
+        if (requireEmptyHand) {
+            val held = ctx[BlockInteract.HELD_HAND]?.let(player.inventory::getItem) ?: player.inventory.itemInMainHand
+            if (!held.isEmpty)
+                return InteractionResult.Pass
+        }
         
         val facing = state[FACING_HORIZONTAL] ?: BlockFace.NORTH
         val clickLoc = ctx[BlockInteract.CLICKED_LOCATION] ?: block.location.add(0.5, 0.5, 0.5)
@@ -234,7 +237,9 @@ internal object SeatManager : Listener {
         )
         runTask {
             if (dismounted.isValid) dismounted.remove()
-            if (passenger.isValid && !passenger.isDead && safeUpLoc.block.isPassable) {
+            val feetPassable = safeUpLoc.block.isPassable
+            val headPassable = safeUpLoc.block.getRelative(BlockFace.UP).isPassable
+            if (passenger.isValid && !passenger.isDead && feetPassable && headPassable) {
                 passenger.teleport(safeUpLoc)
             }
         }

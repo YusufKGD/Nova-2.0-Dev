@@ -11,6 +11,7 @@ import net.kyori.adventure.text.format.TextDecoration
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
 import net.minecraft.util.Mth
 import net.minecraft.util.Prediction
 import net.minecraft.world.entity.Entity
@@ -43,6 +44,7 @@ import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.ItemUse
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.RegistryEntrySet
+import xyz.xenondevs.nova.registry.tags.ItemTypeTags
 import xyz.xenondevs.nova.util.asBukkitCopy
 import xyz.xenondevs.nova.util.asBukkitMirror
 import xyz.xenondevs.nova.util.nmsInteractionHand
@@ -235,6 +237,8 @@ open class Bundle(
     val dropContentsSound: Sound?
         get() = dropContentsSoundKey?.let(Registry.SOUND_EVENT::get)
 
+    override val tags = provider(setOf(ItemTypeTags.BUNDLES))
+
     override val baseDataComponents: Provider<DataComponentMap> = buildDataComponentMapProvider {
         this[DataComponents.MAX_STACK_SIZE] = 1
         this[DataComponents.BUNDLE_CONTENTS] = BundleContents.EMPTY
@@ -243,6 +247,9 @@ open class Bundle(
     override fun use(itemStack: ItemStack, ctx: Context<ItemUse>): InteractionResult {
         val player = ctx[ItemUse.SOURCE_PLAYER] ?: return InteractionResult.Pass
         val hand = ctx[ItemUse.HELD_HAND] ?: return InteractionResult.Pass
+        val contents = itemStack.unwrap().get(DataComponents.BUNDLE_CONTENTS) ?: BundleContents.EMPTY
+        if (contents.isEmpty)
+            return InteractionResult.Pass
         player.serverPlayer.startUsingItem(hand.nmsInteractionHand)
         return InteractionResult.Success(swing = false, action = ItemAction.None)
     }
@@ -261,16 +268,32 @@ open class Bundle(
         val shouldDrop = elapsed == 0 ||
                 (elapsed >= TICKS_AFTER_FIRST_THROW && (elapsed - TICKS_AFTER_FIRST_THROW) % TICKS_BETWEEN_THROWS == 0)
         if (shouldDrop) {
-            val contents = liveStack.get(DataComponents.BUNDLE_CONTENTS) ?: return null
+            val contents = liveStack.get(DataComponents.BUNDLE_CONTENTS) ?: run {
+                nmsPlayer.stopUsingItem()
+                return null
+            }
             val mutable = MutableBundleContents.from(contents, maxWeight())
-            val removed = mutable.removeOne() ?: return null
-            liveStack.set(DataComponents.BUNDLE_CONTENTS, mutable.toImmutable())
+            val removed = mutable.removeOne() ?: run {
+                nmsPlayer.stopUsingItem()
+                return null
+            }
+            val updatedContents = mutable.toImmutable()
+            liveStack.set(DataComponents.BUNDLE_CONTENTS, updatedContents)
             val removedBukkit = removed.asBukkitCopy()
-            nmsPlayer.drop(removed, true, Prediction.SERVER_ONLY)
+            val dropped = nmsPlayer.drop(removed, true, Prediction.SERVER_ONLY)
+            if (dropped == null) {
+                // PlayerDropItemEvent was cancelled; restore bundle contents to prevent item deletion
+                liveStack.set(DataComponents.BUNDLE_CONTENTS, contents)
+                nmsPlayer.stopUsingItem()
+                return null
+            }
             playDropContentsSound(nmsPlayer)
             player.swingHand(hand)
             logic.onRemove(player, liveStack.asBukkitCopy(), removedBukkit)
             broadcastChangesOnContainerMenu(nmsPlayer)
+            if (updatedContents.isEmpty) {
+                nmsPlayer.stopUsingItem()
+            }
         }
         return null
     }
@@ -463,24 +486,44 @@ open class Bundle(
     override fun toString(itemStack: ItemStack): String =
         "Bundle(capacity=$capacity, showCapacityLore=$showCapacityLore, useDurabilityBar=$useDurabilityBar)"
 
+    private fun playBundleSound(entity: Entity, soundKey: Key?, defaultKey: Key, volume: Float, pitch: Float) {
+        val sound = soundKey?.toNmsSoundHolder()?.value() ?: return
+        // When useDurabilityBar is true (client item = shulker_shell) or a custom sound is configured,
+        // the client does not predict the sound locally, so send to all players including the actor.
+        val excludeActor = !useDurabilityBar && soundKey == defaultKey && entity is NmsPlayer
+        entity.level().playSound(
+            if (excludeActor) entity else null,
+            entity.x, entity.y, entity.z,
+            sound, SoundSource.PLAYERS, volume, pitch
+        )
+    }
+
     private fun playRemoveOneSound(entity: Entity) {
-        val sound = removeSoundKey?.toNmsSoundHolder()?.value() ?: return
-        entity.playSound(sound, 0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f)
+        playBundleSound(
+            entity, removeSoundKey, SoundEventKeys.ITEM_BUNDLE_REMOVE_ONE.key(),
+            0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f
+        )
     }
 
     private fun playInsertSound(entity: Entity) {
-        val sound = insertSoundKey?.toNmsSoundHolder()?.value() ?: return
-        entity.playSound(sound, 0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f)
+        playBundleSound(
+            entity, insertSoundKey, SoundEventKeys.ITEM_BUNDLE_INSERT.key(),
+            0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f
+        )
     }
 
     private fun playInsertFailSound(entity: Entity) {
-        val sound = insertFailSoundKey?.toNmsSoundHolder()?.value() ?: return
-        entity.playSound(sound, 1.0f, 1.0f)
+        playBundleSound(
+            entity, insertFailSoundKey, SoundEventKeys.ITEM_BUNDLE_INSERT_FAIL.key(),
+            1.0f, 1.0f
+        )
     }
 
     private fun playDropContentsSound(entity: Entity) {
-        val sound = dropContentsSoundKey?.toNmsSoundHolder()?.value() ?: return
-        entity.playSound(sound, 0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f)
+        playBundleSound(
+            entity, dropContentsSoundKey, SoundEventKeys.ITEM_BUNDLE_DROP_CONTENTS.key(),
+            0.8f, 0.8f + entity.level().random.nextFloat() * 0.4f
+        )
     }
 
     companion object : ItemBehaviorFactory<Bundle> {
@@ -519,7 +562,9 @@ open class Bundle(
             if (usedWeight <= Fraction.ZERO || maxWeight <= Fraction.ZERO)
                 return 0
             val fillRatio = (usedWeight.toDouble() / maxWeight.toDouble()).coerceIn(0.0, 1.0)
-            return (fillRatio * DURABILITY_BAR_MAX_DAMAGE).roundToInt().coerceIn(1, DURABILITY_BAR_MAX_DAMAGE)
+            // Durability bar fullness is (MAX_DAMAGE - damage) / MAX_DAMAGE; keep >= 1 so MC renders the bar
+            return ((1.0 - fillRatio) * DURABILITY_BAR_MAX_DAMAGE).roundToInt()
+                .coerceIn(1, DURABILITY_BAR_MAX_DAMAGE - 1)
         }
 
         internal fun computeItemWeight(stack: NmsItemStack): Fraction {

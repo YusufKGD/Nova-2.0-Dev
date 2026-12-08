@@ -27,6 +27,7 @@ import xyz.xenondevs.nova.config.entry
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.ItemUse
 import xyz.xenondevs.nova.registry.RegistryEntry
+import xyz.xenondevs.nova.registry.tags.ItemTypeTags
 import xyz.xenondevs.nova.util.component.adventure.toNMSComponent
 import xyz.xenondevs.nova.util.nmsInteractionHand
 import xyz.xenondevs.nova.util.serverPlayer
@@ -150,6 +151,10 @@ class Instrument(
      */
     val description: Component by description
 
+    override val tags = durabilityDamage.map { dmg ->
+        if (dmg > 0) setOf(ItemTypeTags.ENCHANTABLE_DURABILITY) else emptySet()
+    }
+
     override val baseDataComponents: Provider<DataComponentMap> = buildDataComponentMapProvider {
         this[DataComponents.INSTRUMENT] = combinedProvider(
             sound, useDuration, range, durabilityDamage, description
@@ -178,18 +183,26 @@ class Instrument(
         val instrument = nmsStack.get(DataComponents.INSTRUMENT)?.instrument()?.value()
             ?: return InteractionResult.Fail
 
-        serverPlayer.startUsingItem(nmsHand)
+        if (useDuration > 0) {
+            serverPlayer.startUsingItem(nmsHand)
+        }
 
         val level = serverPlayer.level()
         val soundEvent = instrument.soundEvent.value()
         val volume = instrument.range / 16.0f
-        level.playSound(null, serverPlayer, soundEvent, SoundSource.RECORDS, volume, 1.0f)
+        // Client-side ItemType.GOAT_HORN plays the instrument sound locally for the blowing player
+        level.playSound(serverPlayer, serverPlayer, soundEvent, SoundSource.RECORDS, volume, 1.0f)
         level.gameEvent(GameEvent.INSTRUMENT_PLAY, serverPlayer.position(), GameEvent.Context.of(serverPlayer))
 
         logic.onPlay(player, itemStack.clone(), hand)
 
-        val cooldownTicks = Mth.floor(instrument.useDuration * 20.0f)
-        if (cooldownTicks > 0 && !nmsStack.has(DataComponents.USE_COOLDOWN)) {
+        val useCooldown = nmsStack.get(DataComponents.USE_COOLDOWN)
+        val cooldownTicks = if (useCooldown != null) {
+            Mth.floor(useCooldown.seconds() * 20.0f)
+        } else {
+            Mth.floor(instrument.useDuration * 20.0f)
+        }
+        if (cooldownTicks > 0) {
             serverPlayer.cooldowns.addCooldown(nmsStack, cooldownTicks)
         }
 

@@ -3,6 +3,7 @@
 package xyz.xenondevs.nova.world.item.behavior
 
 import io.papermc.paper.datacomponent.DataComponentTypes
+import net.minecraft.core.component.DataComponents
 import org.bukkit.JukeboxSong
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.ItemType
@@ -52,6 +53,7 @@ class JukeboxPlayable(
         get() = songEntry.get()
 
     override val baseDataComponents: Provider<DataComponentMap> = buildDataComponentMapProvider {
+        this[DataComponents.MAX_STACK_SIZE] = 1
         this[DataComponentTypes.JUKEBOX_PLAYABLE] = song.flatten().map { jukeboxSong ->
             PaperJukeboxPlayable.jukeboxPlayable(jukeboxSong).build()
         }

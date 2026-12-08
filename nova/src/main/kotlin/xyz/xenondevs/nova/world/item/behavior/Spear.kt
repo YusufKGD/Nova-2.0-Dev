@@ -17,6 +17,7 @@ import net.minecraft.world.item.component.AttackRange
 import net.minecraft.world.item.component.KineticWeapon
 import net.minecraft.world.item.component.PiercingWeapon
 import net.minecraft.world.item.component.SwingAnimation
+import net.minecraft.world.item.component.UseEffects
 import org.bukkit.Registry
 import org.bukkit.Sound
 import org.bukkit.inventory.ItemStack
@@ -259,6 +260,9 @@ class Spear(
         this[DataComponents.ATTACK_ANIMATION] = swingDuration.map { duration ->
             SwingAnimation(SwingAnimationType.STAB, duration)
         }
+
+        // Matches vanilla Item.Properties.spear: allow sprinting at full speed while charging kinetic attacks
+        this[DataComponents.USE_EFFECTS] = UseEffects(true, false, 1.0f)
     }
 
     override fun toString(itemStack: ItemStack): String {

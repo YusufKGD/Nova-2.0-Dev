@@ -1,11 +1,18 @@
 package xyz.xenondevs.nova.world.item.recipe
 
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.core.registries.Registries
+import net.minecraft.tags.TagKey as NmsTagKey
+import net.minecraft.world.item.Item as NmsItem
 import org.bukkit.Material
 import org.bukkit.Tag
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.ItemType
 import org.bukkit.inventory.RecipeChoice
+import xyz.xenondevs.nova.util.asBukkitCopy
+import xyz.xenondevs.nova.util.identifier
 import xyz.xenondevs.nova.util.item.namelessCopyOrSelf
+import xyz.xenondevs.nova.util.unwrap
 import xyz.xenondevs.nova.world.item.itemType
 import xyz.xenondevs.nova.world.item.novaItem
 
@@ -31,8 +38,23 @@ class ItemTypeTest(private val type: ItemType, override val example: ItemStack =
 
 class TagTest(private val tag: Tag<Material>, override val examples: List<ItemStack> = tag.values.map(::ItemStack)) : MultiItemTest {
     
+    private val nmsTagKey: NmsTagKey<NmsItem> = NmsTagKey.create(Registries.ITEM, tag.key.identifier)
+    
     override fun test(item: ItemStack): Boolean {
-        return tag.isTagged(item.type) && item.novaItem == null
+        return item.unwrap().`is`(nmsTagKey)
+    }
+    
+}
+
+class ItemTagTest(
+    private val tagKey: NmsTagKey<NmsItem>,
+    override val examples: List<ItemStack> = BuiltInRegistries.ITEM.get(tagKey)
+        .map { holderSet -> holderSet.map { it.value().defaultInstance.asBukkitCopy() } }
+        .orElse(emptyList())
+) : MultiItemTest {
+    
+    override fun test(item: ItemStack): Boolean {
+        return item.unwrap().`is`(tagKey)
     }
     
 }

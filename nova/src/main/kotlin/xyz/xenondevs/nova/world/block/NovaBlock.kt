@@ -817,6 +817,31 @@ internal open class NovaBlock(
         }
     }
 
+    override fun hasAnalogOutputSignal(nmsBlockState: NmsBlockState): Boolean {
+        if (behaviors.isEmpty())
+            return false
+        val blockState = NovaBlockStateImpl(nmsBlockState)
+        return runSafely("check analog output signal", fallback = false, allowOffMain = true) {
+            behaviors.any { it.hasAnalogOutputSignal(blockState) }
+        }
+    }
+
+    override fun getAnalogOutputSignal(
+        nmsBlockState: NmsBlockState,
+        nmsLevel: Level,
+        nmsPos: NmsBlockPos,
+        nmsDirection: Direction
+    ): Int {
+        if (behaviors.isEmpty() || nmsLevel !is ServerLevel)
+            return 0
+        val block = nmsPos.toBlock(nmsLevel.world)
+        val blockState = NovaBlockStateImpl(nmsBlockState)
+        val direction = nmsDirection.blockFace
+        return runSafely("get analog output signal", fallback = 0) {
+            behaviors.maxOfOrNull { it.getAnalogOutputSignal(block, blockState, direction) }?.coerceIn(0, 15) ?: 0
+        }
+    }
+
     override fun randomTick(
         nmsBlockState: NmsBlockState,
         nmsLevel: ServerLevel,

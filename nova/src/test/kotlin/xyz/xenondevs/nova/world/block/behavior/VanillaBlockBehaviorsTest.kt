@@ -315,6 +315,7 @@ class VanillaBlockBehaviorsTest {
         Sofa.collider()
         Sign.collider()
         HangingSign.collider()
+        Shelf.collider()
         PlaceOnLiquid(BlockTypeEntries.LILY_PAD, onWater = true, onLava = true)
     }
 
@@ -500,7 +501,7 @@ class VanillaBlockBehaviorsTest {
     @Test
     fun `audited backing pools, wall degenerate-state guard, and plant categories are bootstrap-safe`() {
         // Shaped pools route cleanly to audited shared colliders without risky unwaxed-copper or wooden door real slots
-        assertEquals(16, ShapedBackingPool.entries.size)
+        assertEquals(17, ShapedBackingPool.entries.size)
         for (pool in ShapedBackingPool.entries) {
             assertTrue(pool.slots.isEmpty(), "Expected no risky real slots in ${pool.name}")
         }
@@ -609,6 +610,21 @@ class VanillaBlockBehaviorsTest {
             net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(comp)
         )
         assertNotNull(comp.color())
+
+        // 16-angle sign rotation mapping & Shelf slot resolution
+        assertEquals(0, Sign.faceToRotation16(BlockFace.SOUTH))
+        assertEquals(4, Sign.faceToRotation16(BlockFace.WEST))
+        assertEquals(8, Sign.faceToRotation16(BlockFace.NORTH))
+        assertEquals(12, Sign.faceToRotation16(BlockFace.EAST))
+        assertEquals(2, Sign.faceToRotation16(BlockFace.SOUTH_WEST))
+        assertEquals(45f, Sign.facingToTextYaw(BlockFace.SOUTH_WEST))
+
+        // Shelf slot resolution (facing NORTH: viewer looks SOUTH, so left = +X (slot 0), right = -X (slot 2))
+        assertEquals(0, Shelf.resolveClickedSlot(BlockFace.NORTH, 0.35, 0.0))
+        assertEquals(1, Shelf.resolveClickedSlot(BlockFace.NORTH, 0.0, 0.0))
+        assertEquals(2, Shelf.resolveClickedSlot(BlockFace.NORTH, -0.35, 0.0))
+        assertEquals(BlockFace.WEST, Shelf.viewerLeft(BlockFace.SOUTH))
+        assertEquals(BlockFace.EAST, Shelf.viewerRight(BlockFace.SOUTH))
     }
 
 }

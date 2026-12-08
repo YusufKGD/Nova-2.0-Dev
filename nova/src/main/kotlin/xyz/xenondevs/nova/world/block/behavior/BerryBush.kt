@@ -5,6 +5,7 @@
 package xyz.xenondevs.nova.world.block.behavior
 
 import net.kyori.adventure.key.Key
+import net.minecraft.world.phys.Vec3
 import org.bukkit.GameEvent
 import org.bukkit.SoundCategory
 import org.bukkit.block.Block
@@ -15,6 +16,9 @@ import org.bukkit.entity.EntityType
 import org.bukkit.entity.LivingEntity
 import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Vector
+import xyz.xenondevs.nova.util.nmsBlockState
+import xyz.xenondevs.nova.util.nmsEntity
+import kotlin.math.abs
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
@@ -25,6 +29,8 @@ import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.AGE_3
 import xyz.xenondevs.nova.world.block.state.property.IntProperty
+import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.novaItem
 import kotlin.random.Random
 
 /**
@@ -63,17 +69,25 @@ open class BerryBush(
     override fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) {
         if (entity !is LivingEntity || entity.type in exemptEntityTypes)
             return
+        val nmsEntity = entity.nmsEntity
         if (slowMultiplier in 0.0..<1.0) {
-            val vel = entity.velocity
-            entity.velocity = Vector(vel.x * slowMultiplier, vel.y * slowMultiplier, vel.z * slowMultiplier)
+            nmsEntity.makeStuckInBlock(state.nmsBlockState, Vec3(slowMultiplier, 0.75, slowMultiplier))
         }
         val age = state[ageProperty] ?: 0
-        if (damageAmount > 0.0 && age >= damageMinAge && entity.velocity.lengthSquared() > 0.0001) {
-            entity.damage(damageAmount)
+        if (damageAmount > 0.0 && age >= damageMinAge) {
+            // Match vanilla SweetBerryBushBlock: only damage when entity moved horizontally >= 0.003 blocks
+            val dx = abs(nmsEntity.x - nmsEntity.xOld)
+            val dz = abs(nmsEntity.z - nmsEntity.zOld)
+            if (dx >= 0.003 || dz >= 0.003) {
+                entity.damage(damageAmount)
+            }
         }
     }
     
     override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
+        val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
+        if (heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == true)
+            return InteractionResult.Pass
         val currentAge = state[ageProperty] ?: return InteractionResult.Pass
         if (currentAge < harvestMinAge)
             return InteractionResult.Pass

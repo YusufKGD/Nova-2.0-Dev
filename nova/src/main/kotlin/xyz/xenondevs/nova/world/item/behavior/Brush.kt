@@ -238,13 +238,19 @@ class Brush(
             }
         }
 
+        val bukkitBlock = entity.world.getBlockAt(pos.x, pos.y, pos.z)
+        val face = hit.direction.blockFace
+        if (!logic.canBrush(entity, itemStack.clone(), bukkitBlock, face)) {
+            serverPlayer.stopUsingItem()
+            return null
+        }
+
         val sound = brushSoundKey?.toNmsSoundHolder()?.value()
             ?: (blockState.block as? BrushableBlock)?.brushSound
             ?: SoundEvents.BRUSH_GENERIC
-        serverLevel.playSound(null, pos, sound, SoundSource.BLOCKS)
+        val excludeActor = brushSoundKey == null
+        serverLevel.playSound(if (excludeActor) serverPlayer else null, pos, sound, SoundSource.BLOCKS)
 
-        val bukkitBlock = entity.world.getBlockAt(pos.x, pos.y, pos.z)
-        val face = hit.direction.blockFace
         val stroke = (elapsed / interval) + 1
         logic.handleBrushStroke(entity, itemStack.clone(), bukkitBlock, face, stroke)
 

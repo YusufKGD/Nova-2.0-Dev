@@ -111,6 +111,7 @@ internal class NovaTileEntityBlock(
                 .param(BlockPlace.PREVIOUS_BLOCK_STATE, nmsOldBlockState.bukkitBlockData)
                 .build()
         
+        NovaWaterloggingBridge.scheduleWaterTickIfWaterlogged(nmsBlockState, nmsLevel, nmsPos)
         runSafely("handle tile entity place") {
             tileEntityProxy?.tileEntity?.handlePlace(ctx)
         }

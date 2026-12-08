@@ -145,6 +145,7 @@ object RecipeManager : Listener, PacketListener {
         }
         
         customVanillaRecipes.clear()
+        registeredVanillaRecipes.clear()
         novaRecipes.clear()
         
         loadRecipes()
@@ -165,14 +166,8 @@ object RecipeManager : Listener, PacketListener {
         if (recipe.key in ALLOWED_RECIPES)
             return
         
-        var requiresContainer = ResourceKey.create(Registries.RECIPE, recipe.key.identifier) in registeredVanillaRecipes.keys
-        if (!requiresContainer && event.inventory.contents.any { it?.novaItem != null }) {
-            // prevent non-Nova recipes from using Nova items
-            event.inventory.result = ItemStack.empty()
-            requiresContainer = true
-        }
-        
-        if (requiresContainer) {
+        val isNovaRecipe = ResourceKey.create(Registries.RECIPE, recipe.key.identifier) in registeredVanillaRecipes.keys
+        if (isNovaRecipe) {
             // prevent modification of the recipe result by other plugins
             PREPARE_ITEM_CRAFT_EVENT_MATRIX_FIELD.set(event, NovaCraftingInventory(recipe, event.inventory))
         }

@@ -6,15 +6,18 @@ import io.papermc.paper.registry.keys.SoundEventKeys
 import net.kyori.adventure.key.Key
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.item.Items
+import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.TntBlock
 import org.bukkit.GameMode
 import org.bukkit.Registry
 import org.bukkit.Sound
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.craftbukkit.event.CraftEventFactory
 import org.bukkit.entity.Creeper
 import org.bukkit.entity.Entity
 import org.bukkit.entity.Player
+import org.bukkit.event.block.TNTPrimeEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.ItemType
 import xyz.xenondevs.commons.provider.Provider
@@ -173,8 +176,10 @@ class Igniting(
         val pos = block.nmsPos
         val blockState = serverLevel.getBlockState(pos)
         if (blockState.block is TntBlock) {
+            if (!CraftEventFactory.callTNTPrimeEvent(serverLevel, pos, TNTPrimeEvent.PrimeCause.PLAYER, player.serverPlayer, null))
+                return InteractionResult.Pass
             if (TntBlock.prime(serverLevel, pos, player.serverPlayer, itemStack.unwrap())) {
-                serverLevel.removeBlock(pos, false)
+                serverLevel.setBlock(pos, Blocks.AIR.defaultBlockState(), 11)
                 logic.onIgniteBlock(player, itemStack.clone(), block, face)
                 return InteractionResult.Success(swing = true, action = createItemAction(player))
             }
@@ -195,7 +200,7 @@ class Igniting(
         if (!canIgniteEntities)
             return InteractionResult.Pass
         val player = ctx[EntityInteract.SOURCE_PLAYER] ?: return InteractionResult.Pass
-        if (entity !is Creeper)
+        if (entity !is Creeper || entity.isIgnited)
             return InteractionResult.Pass
 
         if (!logic.canIgniteEntity(player, itemStack.clone(), entity))
@@ -210,12 +215,12 @@ class Igniting(
                 entity.location.y,
                 entity.location.z,
                 sound,
-                SoundSource.PLAYERS,
+                SoundSource.HOSTILE,
                 1.0f,
                 level.random.nextFloat() * 0.4f + 0.8f
             )
         }
-        entity.ignite()
+        entity.ignite(player)
         logic.onIgniteEntity(player, itemStack.clone(), entity)
         return InteractionResult.Success(swing = true, action = createItemAction(player))
     }

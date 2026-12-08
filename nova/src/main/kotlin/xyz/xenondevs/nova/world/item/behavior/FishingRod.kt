@@ -11,8 +11,12 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper
 import net.minecraft.world.level.gameevent.GameEvent
 import org.bukkit.Registry
 import org.bukkit.Sound
+import org.bukkit.entity.Entity
 import org.bukkit.entity.FishHook
 import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
+import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerFishEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
@@ -25,9 +29,13 @@ import xyz.xenondevs.nova.config.entry
 import xyz.xenondevs.nova.config.optionalEntry
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.ItemUse
+import xyz.xenondevs.nova.initialize.InternalInit
+import xyz.xenondevs.nova.initialize.InternalInitStage.PRE_WORLD
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.tags.ItemTypeTags
 import xyz.xenondevs.nova.util.nmsInteractionHand
+import xyz.xenondevs.nova.util.registerEvents
+import xyz.xenondevs.nova.util.runTaskLater
 import xyz.xenondevs.nova.util.serverPlayer
 import xyz.xenondevs.nova.util.unwrap
 import xyz.xenondevs.nova.world.InteractionResult
@@ -55,6 +63,16 @@ interface FishingRodLogic {
      * Returns the final durability damage to apply to the rod.
      */
     fun onReel(player: Player, rod: ItemStack, hand: EquipmentSlot, hook: FishHook, damage: Int): Int = damage
+
+    /**
+     * Called when a fish bites the [hook] cast by [player] with [rod] in [hand].
+     */
+    fun onBite(player: Player, rod: ItemStack, hand: EquipmentSlot, hook: FishHook) = Unit
+
+    /**
+     * Called when [player] catches [caught] on [hook] using [rod] in [hand].
+     */
+    fun onCatch(player: Player, rod: ItemStack, hand: EquipmentSlot, hook: FishHook, caught: Entity?) = Unit
 
     /**
      * Default vanilla-faithful fishing rod logic.
@@ -105,7 +123,7 @@ class FishingRod(
     lureSpeedBonus: Provider<Int>,
     castSound: Provider<Key?>,
     retrieveSound: Provider<Key?>,
-    private val logic: FishingRodLogic = FishingRodLogic.Vanilla
+    internal val logic: FishingRodLogic = FishingRodLogic.Vanilla
 ) : ItemBehavior {
 
     /**
@@ -160,11 +178,16 @@ class FishingRod(
         if (existingHook != null) {
             val bukkitHook = existingHook.bukkitEntity as FishHook
             val baseDamage = existingHook.retrieve(nmsStack, nmsHand)
+            if (!existingHook.isRemoved && serverPlayer.fishing === existingHook)
+                return InteractionResult.Pass
+
             val finalDamage = logic.onReel(player, itemStack.clone(), hand, bukkitHook, baseDamage)
 
             retrieveSoundKey?.toNmsSoundHolder()?.value()?.let { sound ->
+                // Client-side ItemType.FISHING_ROD predicts vanilla retrieve sound locally; exclude acting player for default sound
+                val excludePlayer = if (retrieveSoundKey == SoundEventKeys.ENTITY_FISHING_BOBBER_RETRIEVE.key()) serverPlayer else null
                 serverLevel.playSound(
-                    null,
+                    excludePlayer,
                     serverPlayer.x,
                     serverPlayer.y,
                     serverPlayer.z,
@@ -230,6 +253,53 @@ class FishingRod(
             defaultFactory.create(entry, config)
 
         /**
+         * Reels in the player's currently active bobber for [rod] in [hand] and optionally recasts after [recastDelayTicks].
+         */
+        fun autoReel(player: Player, hand: EquipmentSlot, recastDelayTicks: Long = -1L) {
+            val serverPlayer = player.serverPlayer
+            val hook = serverPlayer.fishing ?: return
+            val stack = player.inventory.getItem(hand)
+            if (stack.isEmpty) return
+            val nmsStack = stack.unwrap()
+            val novaItem = nmsStack.item as? NovaItem ?: return
+            val behavior = novaItem.getBehaviorOrNull(FishingRod::class.java) ?: return
+
+            val bukkitHook = hook.bukkitEntity as FishHook
+            val baseDamage = hook.retrieve(nmsStack, hand.nmsInteractionHand)
+            if (!hook.isRemoved && serverPlayer.fishing === hook)
+                return
+
+            val finalDamage = behavior.logic.onReel(player, stack.clone(), hand, bukkitHook, baseDamage)
+            behavior.retrieveSoundKey?.toNmsSoundHolder()?.value()?.let { sound ->
+                serverPlayer.level().playSound(
+                    null, serverPlayer.x, serverPlayer.y, serverPlayer.z,
+                    sound, SoundSource.NEUTRAL, 1.0f,
+                    0.4f / (serverPlayer.level().random.nextFloat() * 0.4f + 0.8f)
+                )
+            }
+            if (finalDamage > 0) {
+                ItemAction.Damage(finalDamage).apply(player, hand)
+            }
+
+            if (recastDelayTicks >= 0L) {
+                runTaskLater(recastDelayTicks) {
+                    if (!player.isOnline || player.isDead) return@runTaskLater
+                    val currentStack = player.inventory.getItem(hand)
+                    if (currentStack.isEmpty || serverPlayer.fishing != null) return@runTaskLater
+                    val currentNova = currentStack.unwrap().item as? NovaItem ?: return@runTaskLater
+                    val currentBehavior = currentNova.getBehaviorOrNull(FishingRod::class.java) ?: return@runTaskLater
+                    if (currentBehavior !== behavior) return@runTaskLater
+                    val ctx = Context.intention(ItemUse)
+                        .param(ItemUse.SOURCE_ENTITY, player)
+                        .param(ItemUse.HELD_HAND, hand)
+                        .param(ItemUse.HELD_ITEM_STACK, currentStack)
+                        .build()
+                    currentBehavior.use(currentStack, ctx)
+                }
+            }
+        }
+
+        /**
          * Returns whether [nmsStack] is a Nova item with the [FishingRod] behavior.
          * Called by `FishingHookMixin` so active bobbers are not discarded while holding a custom fishing rod.
          */
@@ -237,6 +307,45 @@ class FishingRod(
         fun isNovaFishingRod(nmsStack: NmsItemStack): Boolean =
             (nmsStack.item as? NovaItem)?.hasBehavior(FishingRod::class.java) == true
 
+    }
+
+}
+
+internal object FishingRodListener : Listener {
+
+    @InternalInit(stage = PRE_WORLD)
+    private fun init() {
+        registerEvents()
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    private fun handleFishEvent(event: PlayerFishEvent) {
+        if (event.state != PlayerFishEvent.State.BITE &&
+            event.state != PlayerFishEvent.State.CAUGHT_FISH &&
+            event.state != PlayerFishEvent.State.CAUGHT_ENTITY
+        ) return
+
+        val player = event.player
+        val hand = event.hand ?: findRodHand(player) ?: return
+        val stack = player.inventory.getItem(hand)
+        val novaItem = stack.unwrap().item as? NovaItem ?: return
+        val behavior = novaItem.getBehaviorOrNull(FishingRod::class.java) ?: return
+
+        when (event.state) {
+            PlayerFishEvent.State.BITE -> behavior.logic.onBite(player, stack.clone(), hand, event.hook)
+            PlayerFishEvent.State.CAUGHT_FISH, PlayerFishEvent.State.CAUGHT_ENTITY ->
+                behavior.logic.onCatch(player, stack.clone(), hand, event.hook, event.caught)
+            else -> Unit
+        }
+    }
+
+    private fun findRodHand(player: Player): EquipmentSlot? {
+        for (slot in listOf(EquipmentSlot.HAND, EquipmentSlot.OFF_HAND)) {
+            val stack = player.inventory.getItem(slot)
+            if ((stack.unwrap().item as? NovaItem)?.hasBehavior(FishingRod::class.java) == true)
+                return slot
+        }
+        return null
     }
 
 }

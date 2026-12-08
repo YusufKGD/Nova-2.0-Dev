@@ -2,6 +2,7 @@
 
 package xyz.xenondevs.nova.world.item.behavior
 
+import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.TridentItem
@@ -177,7 +178,8 @@ open class Trident(
     override val tags = provider {
         setOf(
             ItemTypeTags.ENCHANTABLE_TRIDENT,
-            ItemTypeTags.ENCHANTABLE_DURABILITY
+            ItemTypeTags.ENCHANTABLE_DURABILITY,
+            ItemTypeTags.BREAKS_DECORATED_POTS
         )
     }
 
@@ -198,6 +200,9 @@ open class Trident(
             return USE_DURATION
         return 0
     }
+
+    override fun modifyUseAnimation(itemStack: ItemStack, animation: ItemUseAnimation): ItemUseAnimation =
+        ItemUseAnimation.TRIDENT
 
     override fun handleUseTick(
         entity: LivingEntity,

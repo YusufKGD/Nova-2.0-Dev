@@ -38,10 +38,12 @@ class Fuel(burnTime: Provider<Int>) : ItemBehavior {
     val burnTime: Int by burnTime
     
     override val baseDataComponents: Provider<DataComponentMap> = buildDataComponentMapProvider {
-        this[DataComponents.COOKING_FUEL] = CookingFuel(
-            ResolvableInt.Constant(this@Fuel.burnTime),
-            ResolvableFloat.fromKey(ContextFloatProviders.COOKING_DEFAULT_SPEED_MULTIPLIER)
-        )
+        this[DataComponents.COOKING_FUEL] = burnTime.map { ticks ->
+            CookingFuel(
+                ResolvableInt.Constant(ticks),
+                ResolvableFloat.fromKey(ContextFloatProviders.COOKING_DEFAULT_SPEED_MULTIPLIER)
+            )
+        }
     }
     
     override fun toString(itemStack: BukkitStack): String {

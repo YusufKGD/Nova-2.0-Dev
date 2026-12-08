@@ -191,6 +191,16 @@ interface BlockBehavior : BlockBehaviorHolder {
     fun getShapeProvider(block: Block, state: NovaBlockState): BlockShapeProvider? = null
 
     /**
+     * Returns whether this block provides an analog redstone comparator signal.
+     */
+    fun hasAnalogOutputSignal(state: NovaBlockState): Boolean = false
+
+    /**
+     * Returns the analog redstone comparator signal (`0..15`) emitted from [direction] for [block] in [state].
+     */
+    fun getAnalogOutputSignal(block: Block, state: NovaBlockState, direction: BlockFace): Int = 0
+
+    /**
      * Called when an [entity] is inside a block of [state] at [block].
      */
     fun handleEntityInside(block: Block, state: NovaBlockState, entity: Entity) = Unit

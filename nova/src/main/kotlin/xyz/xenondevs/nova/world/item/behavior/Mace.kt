@@ -32,6 +32,7 @@ import xyz.xenondevs.nova.config.optionalEntry
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.tags.ItemTypeTags
 import xyz.xenondevs.nova.util.nmsEntity
+import java.util.UUID
 import net.minecraft.world.entity.LivingEntity as NmsLivingEntity
 
 /**
@@ -173,9 +174,14 @@ class Mace(
     override val tags = provider(
         setOf(
             ItemTypeTags.ENCHANTABLE_MACE,
-            ItemTypeTags.ENCHANTABLE_WEAPON
+            ItemTypeTags.ENCHANTABLE_WEAPON,
+            ItemTypeTags.ENCHANTABLE_DURABILITY,
+            ItemTypeTags.ENCHANTABLE_FIRE_ASPECT,
+            ItemTypeTags.BREAKS_DECORATED_POTS
         )
     )
+
+    private val pendingFallReset = HashSet<UUID>()
 
     /**
      * Returns whether [attacker] currently satisfies the conditions for a mace smash attack.
@@ -268,12 +274,16 @@ class Mace(
             if (nmsAttacker is ServerPlayer) {
                 nmsAttacker.setSpawnExtraParticlesOnFall(true)
             }
+            serverLevel.levelEvent(2013, nmsTarget.onPos, 750)
             val soundKey = if (heavy) smashGroundHeavySoundKey else smashGroundSoundKey
             playSmashSound(serverLevel, nmsAttacker, soundKey)
         } else {
             playSmashSound(serverLevel, nmsAttacker, smashAirSoundKey)
         }
 
+        if (resetFallDamage) {
+            pendingFallReset.add(nmsAttacker.uuid)
+        }
         applyAreaKnockback(serverLevel, nmsAttacker, nmsTarget)
         logic.onSmash(attacker, target, itemStack.clone(), fallDistance, heavy)
     }
@@ -282,7 +292,7 @@ class Mace(
         if (!resetFallDamage)
             return
         val nmsAttacker = attacker.nmsEntity
-        if (canSmashAttack(nmsAttacker) && logic.canSmash(attacker, itemStack.clone())) {
+        if (pendingFallReset.remove(nmsAttacker.uuid) || (canSmashAttack(nmsAttacker) && logic.canSmash(attacker, itemStack.clone()))) {
             nmsAttacker.resetFallDistance()
         }
     }

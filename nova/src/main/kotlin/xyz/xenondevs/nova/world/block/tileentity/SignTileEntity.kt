@@ -2,6 +2,7 @@ package xyz.xenondevs.nova.world.block.tileentity
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.TextColor
+import net.minecraft.world.item.DyeColor as NmsDyeColor
 import net.minecraft.world.level.block.entity.SignTextSlot
 import org.bukkit.Color
 import org.bukkit.DyeColor
@@ -28,8 +29,10 @@ import xyz.xenondevs.nova.packetentity.hasShadow
 import xyz.xenondevs.nova.packetentity.packetTextDisplay
 import xyz.xenondevs.nova.util.runTask
 import xyz.xenondevs.nova.util.runTaskLater
+import xyz.xenondevs.nova.util.serverPlayer
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.block.NovaBlockState
+import xyz.xenondevs.nova.world.block.blockTypeOrNull
 import xyz.xenondevs.nova.world.block.getBehaviorOrNull
 import xyz.xenondevs.nova.world.block.hasBehavior
 import xyz.xenondevs.nova.world.block.behavior.HangingSign
@@ -39,6 +42,7 @@ import xyz.xenondevs.nova.world.block.behavior.SignTextLayout
 import xyz.xenondevs.nova.world.block.logic.SignEditorManager
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.ATTACH_FACE
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_ROTATION
 import xyz.xenondevs.nova.world.item.ItemAction
 
 /**
@@ -178,11 +182,31 @@ open class SignTileEntity(
         super.handleBreak(ctx)
     }
     
+    private fun currentState(): NovaBlockState =
+        (block.blockData as? NovaBlockState) ?: blockState
+
+    internal fun currentFacing(): BlockFace {
+        val st = currentState()
+        return st[FACING_ROTATION] ?: st[FACING_HORIZONTAL] ?: BlockFace.NORTH
+    }
+
+    internal fun currentAttachFace(): FaceAttachable.AttachedFace =
+        currentState()[ATTACH_FACE]
+            ?: if (isHangingSign) FaceAttachable.AttachedFace.CEILING else FaceAttachable.AttachedFace.FLOOR
+
     override fun useItemOn(ctx: Context<BlockInteract>): InteractionResult {
         val player = ctx[BlockInteract.SOURCE_PLAYER] ?: return InteractionResult.Pass
+        if (!player.serverPlayer.mayBuild())
+            return InteractionResult.Pass
+
         val itemType = ctx[BlockInteract.HELD_ITEM_TYPE]
-        val facing = blockState[FACING_HORIZONTAL] ?: BlockFace.NORTH
-        val side = Sign.resolveSidePlayerIsFacing(block, facing, player)
+        // Vanilla hanging sign chaining: clicking a hanging sign with a hanging sign places a chained one instead of editing
+        if (isHangingSign && isHangingSignItem(itemType))
+            return InteractionResult.Pass
+
+        val facing = currentFacing()
+        val attachFace = currentAttachFace()
+        val side = Sign.resolveSidePlayerIsFacing(block, facing, attachFace, player)
         val loc = block.location.add(0.5, 0.5, 0.5)
         
         // Honeycomb waxing
@@ -248,14 +272,22 @@ open class SignTileEntity(
     
     override fun use(ctx: Context<BlockInteract>): InteractionResult {
         val player = ctx[BlockInteract.SOURCE_PLAYER] ?: return InteractionResult.Pass
+        if (!player.serverPlayer.mayBuild())
+            return InteractionResult.Pass
+
+        val held = ctx[BlockInteract.HELD_HAND]?.let(player.inventory::getItem) ?: player.inventory.itemInMainHand
+        if (isHangingSign && !held.isEmpty && isHangingSignItem(held.type.asItemType()))
+            return InteractionResult.Pass
+
         val loc = block.location.add(0.5, 0.5, 0.5)
         if (isWaxed) {
             playWaxedFail(player, loc)
             return InteractionResult.Success(swing = true)
         }
         
-        val facing = blockState[FACING_HORIZONTAL] ?: BlockFace.NORTH
-        val side = Sign.resolveSidePlayerIsFacing(block, facing, player)
+        val facing = currentFacing()
+        val attachFace = currentAttachFace()
+        val side = Sign.resolveSidePlayerIsFacing(block, facing, attachFace, player)
         val slot = if (side == Side.FRONT) SignTextSlot.FRONT else SignTextSlot.BACK
         
         // Defer to next tick so Paper's post-interact block resync does not overwrite the temporary sign state
@@ -265,6 +297,12 @@ open class SignTileEntity(
             }
         }
         return InteractionResult.Success(swing = true)
+    }
+
+    private fun isHangingSignItem(itemType: ItemType?): Boolean {
+        if (itemType == null) return false
+        if (itemType.blockTypeOrNull?.hasBehavior<HangingSign>() == true) return true
+        return itemType.key.value().endsWith("_hanging_sign")
     }
     
     private fun playWaxedFail(player: Player, loc: Location) {
@@ -280,9 +318,8 @@ open class SignTileEntity(
         if (!isEnabled)
             return
         
-        val attachFace = blockState[ATTACH_FACE]
-            ?: if (isHangingSign) FaceAttachable.AttachedFace.CEILING else FaceAttachable.AttachedFace.FLOOR
-        val facing = blockState[FACING_HORIZONTAL] ?: BlockFace.NORTH
+        val attachFace = currentAttachFace()
+        val facing = currentFacing()
         val faceLayout = textLayout.forAttachFace(attachFace)
         
         frontDisplay = syncSideDisplay(
@@ -320,15 +357,16 @@ open class SignTileEntity(
             return null
         }
         
-        val signFacing = blockState[FACING_HORIZONTAL] ?: BlockFace.NORTH
-        val x = block.x + 0.5 + signFacing.modX * offsetAlongFacing
+        val signFacing = currentFacing()
+        val [nx, nz] = Sign.facingToDirectionVector(signFacing)
+        val x = block.x + 0.5 + nx * offsetAlongFacing
         val y = block.y + layout.textAnchorY
-        val z = block.z + 0.5 + signFacing.modZ * offsetAlongFacing
+        val z = block.z + 0.5 + nz * offsetAlongFacing
         val yaw = Sign.facingToTextYaw(displayFacing)
         val location = Location(block.world, x, y, z, yaw, 0f)
         
-        val component = buildSideComponent(lines, getColor(side))
         val glowing = isGlowing(side)
+        val component = buildSideComponent(lines, getColor(side), glowing)
         val scaleVec = Vector3f(layout.textScale, layout.textScale, layout.textScale)
         val brightness = if (glowing) Display.Brightness(15, 15) else null
         
@@ -352,7 +390,7 @@ open class SignTileEntity(
                 billboardRenderConstraints by Display.Billboard.FIXED
                 brightnessOverride by brightness
                 hasShadow by glowing
-                viewRange by 0.5f
+                viewRange by 1.0f
             }
         }
         display.spawn()
@@ -368,9 +406,14 @@ open class SignTileEntity(
     
     companion object {
         
-        internal fun buildSideComponent(lines: List<String>, dyeColor: DyeColor): Component {
-            val rgb = dyeColor.color
-            val textColor = TextColor.color(rgb.red, rgb.green, rgb.blue)
+        internal fun buildSideComponent(lines: List<String>, dyeColor: DyeColor, glowing: Boolean = false): Component {
+            val textRgb = if (glowing && dyeColor == DyeColor.BLACK) {
+                0xF0EBCC
+            } else {
+                NmsDyeColor.entries.firstOrNull { it.name == dyeColor.name }?.textColor
+                    ?: dyeColor.color.asRGB()
+            }
+            val textColor = TextColor.color(textRgb)
             val joined = List(4) { i -> lines.getOrNull(i) ?: "" }.joinToString("\n")
             return Component.text(joined, textColor)
         }

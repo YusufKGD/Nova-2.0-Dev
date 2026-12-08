@@ -130,7 +130,12 @@ class Shearing(
      */
     val canShearEntities: Boolean by canShearEntities
 
-    override val tags = provider(setOf(ItemTypeTags.ENCHANTABLE_DURABILITY))
+    override val tags = provider(
+        setOf(
+            ItemTypeTags.ENCHANTABLE_DURABILITY,
+            ItemTypeTags.ENCHANTABLE_MINING
+        )
+    )
 
     override fun useOnBlock(itemStack: ItemStack, block: Block, ctx: Context<BlockInteract>): InteractionResult {
         if (!canShearBlocks)

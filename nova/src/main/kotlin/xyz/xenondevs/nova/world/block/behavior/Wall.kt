@@ -158,6 +158,7 @@ open class Wall : BlockBehavior {
         return nmsState.`is`(BlockTags.WALLS) ||
                 (!NmsBlock.isExceptionForConnection(nmsState) && isSideSolid) ||
                 nmsState.block is IronBarsBlock ||
+                Pane.isConnectablePane(nmsState) ||
                 fenceGate
     }
 

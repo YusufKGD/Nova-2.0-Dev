@@ -301,25 +301,32 @@ class Equippable(
             builder.build()
         }
         
+        val shearSettings = combinedProvider(canBeSheared, shearingSound) { sheared, sound -> sheared to sound }
+        val flags = combinedProvider(dispensable, swappable, damageOnHurt, equipOnInteract) { d, s, dmg, eoi ->
+            listOf(d, s, dmg, eoi)
+        }
         this[DataComponentTypes.EQUIPPABLE] = combinedProvider(
-            equipment, equipmentData, slot, equipSound, allowedEntities, dispensable, swappable, damageOnHurt, equipOnInteract, EquipmentAnimator.tick
-        ) { equipment, equipmentData, slot, equipSound, allowedEntities, dispensable, swappable, damageOnHurt, equipOnInteract, tick ->
+            equipment, equipmentData, slot, equipSound, allowedEntities, flags, shearSettings, EquipmentAnimator.tick
+        ) { equipment, equipmentData, slot, equipSound, allowedEntities, flagList, shearPair, tick ->
             val textureFrames = equipmentData?.textureFrames
                 ?.takeUnlessEmpty()
                 ?: equipment?.key?.let(::listOf)
             val overlayFrames = equipmentData?.cameraOverlayFrames
                 ?.takeUnlessEmpty()
                 ?.takeUnless { slot != EquipmentSlot.HEAD }
+            val [canShear, shearSnd] = shearPair
             
             equippable(slot)
                 .equipSound(equipSound)
                 .assetId(textureFrames?.getMod(tick))
                 .cameraOverlay(overlayFrames?.getMod(tick))
                 .allowedEntities(allowedEntities)
-                .dispensable(dispensable)
-                .swappable(swappable)
-                .damageOnHurt(damageOnHurt)
-                .equipOnInteract(equipOnInteract)
+                .dispensable(flagList[0])
+                .swappable(flagList[1])
+                .damageOnHurt(flagList[2])
+                .equipOnInteract(flagList[3])
+                .canBeSheared(canShear)
+                .shearSound(shearSnd)
                 .build()
         }
     }

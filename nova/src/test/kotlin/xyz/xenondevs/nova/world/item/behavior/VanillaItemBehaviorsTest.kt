@@ -264,11 +264,33 @@ class VanillaItemBehaviorsTest {
 
         // Companion objects double as ItemBehaviorFactory<T> so zero-arg behaviors(Foo) stays config-driven
         val factories: List<ItemBehaviorFactory<*>> = listOf(
-            Brush, Bundle, DeathProtection, ElytraBooster, Fertilizing,
+            Boat, Brush, Bundle, DeathProtection, ElytraBooster, Fertilizing,
             FishingRod, Igniting, Instrument, JukeboxPlayable, Mace,
             Shearing, Spear, Spyglass, Trident
         )
-        assertEquals(14, factories.size)
+        assertEquals(15, factories.size)
+
+        // Boat & ChestBoat tags and entity type resolution
+        val mapleBoat = Boat(baseBoatType = provider("ACACIA_BOAT"), chest = provider(false))
+        assertEquals(org.bukkit.entity.EntityType.ACACIA_BOAT, mapleBoat.resolvedEntityType)
+        assertTrue(ItemTypeTags.BOATS in mapleBoat.tags.get())
+        assertFalse(ItemTypeTags.CHEST_BOATS in mapleBoat.tags.get())
+
+        val mapleChestBoat = Boat(baseBoatType = provider("ACACIA_CHEST_BOAT"), chest = provider(true))
+        assertEquals(org.bukkit.entity.EntityType.ACACIA_CHEST_BOAT, mapleChestBoat.resolvedEntityType)
+        assertTrue(ItemTypeTags.BOATS in mapleChestBoat.tags.get())
+        assertTrue(ItemTypeTags.CHEST_BOATS in mapleChestBoat.tags.get())
+
+        // Void Totem config properties
+        val voidTotem = DeathProtection(
+            deathEffects = provider(DeathProtection.DEFAULT_EFFECTS),
+            protectFromVoid = provider(true),
+            allowFromInventory = provider(true),
+            voidTeleportOffset = provider(48.0)
+        )
+        assertTrue(voidTotem.protectFromVoid)
+        assertTrue(voidTotem.allowFromInventory)
+        assertEquals(48.0, voidTotem.voidTeleportOffset)
     }
 
     @Test
@@ -291,9 +313,9 @@ class VanillaItemBehaviorsTest {
         assertEquals(ItemTypeTags.ARROWS, largeBundle.allowedItems)
         assertEquals(Fraction.getFraction(4, 1), largeBundle.maxWeight())
         assertEquals(0, Bundle.computeDurabilityBarDamage(Fraction.ZERO, largeBundle.maxWeight()))
-        assertEquals(250, Bundle.computeDurabilityBarDamage(Fraction.ONE, largeBundle.maxWeight()))
+        assertEquals(750, Bundle.computeDurabilityBarDamage(Fraction.ONE, largeBundle.maxWeight()))
         assertEquals(500, Bundle.computeDurabilityBarDamage(Fraction.getFraction(2, 1), largeBundle.maxWeight()))
-        assertEquals(1000, Bundle.computeDurabilityBarDamage(Fraction.getFraction(4, 1), largeBundle.maxWeight()))
+        assertEquals(1, Bundle.computeDurabilityBarDamage(Fraction.getFraction(4, 1), largeBundle.maxWeight()))
 
         // 64-stackable items (weight 1/64): 4 stacks fit in capacity 256
         val unit64 = Fraction.getFraction(1, 64)

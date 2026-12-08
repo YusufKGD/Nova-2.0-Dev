@@ -275,6 +275,18 @@ sealed class ItemModelCreationScope<S : ModelSelectorScope>(
     }
 
     /**
+     * Creates a vanilla-style fishing rod item model definition that switches between [uncastModel]
+     * and [castModel] using `minecraft:fishing_rod/cast`.
+     */
+    fun fishingRodModel(
+        uncastModel: S.() -> ModelBuilder,
+        castModel: S.() -> ModelBuilder
+    ): ItemModel = condition(ConditionItemModelProperty.FishingRodCast) {
+        onTrue = buildModel(castModel)
+        onFalse = buildModel(uncastModel)
+    }
+
+    /**
      * Creates a plain model from [selectModel].
      * This is equivalent to `model { model = selectModel }`.
      */

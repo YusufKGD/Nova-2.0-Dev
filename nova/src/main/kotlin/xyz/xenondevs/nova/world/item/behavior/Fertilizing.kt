@@ -10,12 +10,14 @@ import org.bukkit.entity.Player
 import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.ItemType
 import xyz.xenondevs.commons.provider.Provider
+import xyz.xenondevs.commons.provider.combinedProvider
 import xyz.xenondevs.commons.provider.provider
 import xyz.xenondevs.nova.config.ConfigProvider
 import xyz.xenondevs.nova.config.entry
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.registry.RegistryEntry
+import xyz.xenondevs.nova.registry.tags.ItemTypeTags
 import xyz.xenondevs.nova.world.InteractionResult
 import xyz.xenondevs.nova.world.item.ItemAction
 
@@ -75,6 +77,7 @@ fun Fertilizing(
     durabilityDamage: Int = 0,
     radius: Int = 0,
     passes: Int = 1,
+    overrideVanilla: Boolean = false,
     logic: FertilizingLogic = FertilizingLogic.Vanilla
 ) = ItemBehaviorFactory { _, cfg ->
     Fertilizing(
@@ -82,18 +85,21 @@ fun Fertilizing(
         durabilityDamage = cfg.entry(durabilityDamage, "durability_damage"),
         radius = cfg.entry(radius, "radius"),
         passes = cfg.entry(passes, "passes"),
+        overrideVanilla = cfg.entry(overrideVanilla, "override_vanilla"),
         logic = logic
     )
 }
 
 /**
- * Allows items to fertilize crops, saplings, grass, and underwater plants like Bone Meal.
+ * Allows items to fertilize crops, saplings, grass, and underwater plants like Bone Meal,
+ * or perform custom block-growth/withering mutations when [overrideVanilla] is `true`.
  */
 class Fertilizing(
     consume: Provider<Boolean>,
     durabilityDamage: Provider<Int> = provider(0),
     radius: Provider<Int> = provider(0),
     passes: Provider<Int> = provider(1),
+    overrideVanilla: Provider<Boolean> = provider(false),
     private val logic: FertilizingLogic = FertilizingLogic.Vanilla
 ) : ItemBehavior {
 
@@ -117,6 +123,16 @@ class Fertilizing(
      */
     val passes: Int by passes
 
+    /**
+     * When `true`, skips vanilla Bone Meal growth and runs [FertilizingLogic.fertilizeBlock] directly
+     * (useful for custom fertilizers such as Withered Bone Meal that reverse/wither growth).
+     */
+    val overrideVanilla: Boolean by overrideVanilla
+
+    override val tags = combinedProvider(consume, durabilityDamage) { c, dmg ->
+        if (!c && dmg > 0) setOf(ItemTypeTags.ENCHANTABLE_DURABILITY) else emptySet()
+    }
+
     override fun useOnBlock(itemStack: ItemStack, block: Block, ctx: Context<BlockInteract>): InteractionResult {
         val player = ctx[BlockInteract.SOURCE_PLAYER] ?: return InteractionResult.Pass
         val hand = ctx[BlockInteract.HELD_HAND] ?: return InteractionResult.Pass
@@ -137,13 +153,19 @@ class Fertilizing(
 
                 var targetSucceeded = false
                 repeat(totalPasses) {
-                    val vanillaResult = useVanillaOnBlock(player, hand, itemStack, target, face) { context ->
-                        Items.BONE_MEAL.useOn(context)
-                    }
-                    if (vanillaResult is InteractionResult.Success) {
-                        targetSucceeded = true
-                    } else if (logic.fertilizeBlock(player, itemStack.clone(), target, face)) {
-                        targetSucceeded = true
+                    if (overrideVanilla) {
+                        if (logic.fertilizeBlock(player, itemStack.clone(), target, face)) {
+                            targetSucceeded = true
+                        }
+                    } else {
+                        val vanillaResult = useVanillaOnBlock(player, hand, itemStack, target, face) { context ->
+                            Items.BONE_MEAL.useOn(context)
+                        }
+                        if (vanillaResult is InteractionResult.Success) {
+                            targetSucceeded = true
+                        } else if (logic.fertilizeBlock(player, itemStack.clone(), target, face)) {
+                            targetSucceeded = true
+                        }
                     }
                 }
 

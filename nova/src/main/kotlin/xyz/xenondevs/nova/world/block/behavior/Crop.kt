@@ -36,6 +36,8 @@ import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.AGE_7
 import xyz.xenondevs.nova.world.block.state.property.IntProperty
 import xyz.xenondevs.nova.world.item.ItemAction
+import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.novaItem
 import kotlin.random.Random
 
 /**
@@ -99,7 +101,9 @@ open class Crop(
     
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
+        val isBonemeal = heldItem.type.asItemType() == ItemType.BONE_MEAL ||
+            heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == false
+        if (!isBonemeal)
             return InteractionResult.Pass
         
         val currentAge = state[ageProperty] ?: return InteractionResult.Pass
@@ -136,6 +140,9 @@ open class Crop(
     
     override fun use(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val harvest = harvestOnRightClick ?: return InteractionResult.Pass
+        val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
+        if (heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == true)
+            return InteractionResult.Pass
         val currentAge = state[ageProperty] ?: return InteractionResult.Pass
         if (currentAge < maxAge)
             return InteractionResult.Pass

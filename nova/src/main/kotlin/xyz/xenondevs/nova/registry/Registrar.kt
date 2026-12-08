@@ -30,6 +30,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.RuleTestType
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessor
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorList
 import net.minecraft.world.level.levelgen.synth.NormalNoise
+import org.bukkit.JukeboxSong
 import org.bukkit.Keyed
 import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
@@ -159,6 +160,14 @@ abstract class Registrar internal constructor() : Namespaced {
     //<editor-fold desc="enchantments">
     fun enchantment(name: String, enchantment: EnchantmentBuilder.() -> Unit): RegistryEntry.Paper<Enchantment> =
         RegistryLoader.enqueueVanilla(RegistryKey.ENCHANTMENT, parseKey(name, this), ::EnchantmentBuilderImpl, enchantment)
+    //</editor-fold>
+    
+    //<editor-fold desc="jukebox songs">
+    /**
+     * Registers a new [JukeboxSong] under [name] after configuring it with [jukeboxSong].
+     */
+    fun jukeboxSong(name: String, jukeboxSong: JukeboxSongBuilder.() -> Unit): RegistryEntry.Paper<JukeboxSong> =
+        RegistryLoader.enqueueVanilla(RegistryKey.JUKEBOX_SONG, parseKey(name, this), ::JukeboxSongBuilderImpl, jukeboxSong)
     //</editor-fold>
     
     //<editor-fold desc="entity variants">

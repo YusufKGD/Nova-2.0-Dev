@@ -12,6 +12,7 @@ import xyz.xenondevs.nova.world.block.behavior.HangingSign
 import xyz.xenondevs.nova.world.block.behavior.Lantern
 import xyz.xenondevs.nova.world.block.behavior.Pane
 import xyz.xenondevs.nova.world.block.behavior.PressurePlate
+import xyz.xenondevs.nova.world.block.behavior.Shelf
 import xyz.xenondevs.nova.world.block.behavior.Sign
 import xyz.xenondevs.nova.world.block.behavior.Slab
 import xyz.xenondevs.nova.world.block.behavior.Stairs
@@ -190,6 +191,15 @@ enum class ShapedBackingPool(
     HANGING_SIGN(
         slots = emptyList(),
         fallbackStateSelector = HangingSign.collider()
+    ),
+
+    /**
+     * Shelves: wall-mounted 3-slot display shelf using `iron_trapdoor[open=true, powered=false]`
+     * (zero worldgen, solid wall-aligned collider with waterlogging).
+     */
+    SHELF(
+        slots = emptyList(),
+        fallbackStateSelector = Shelf.collider()
     );
 
 }

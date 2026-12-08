@@ -41,6 +41,8 @@ import xyz.xenondevs.nova.world.block.itemTypeOrNull
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.DOUBLE_BLOCK_HALF
 import xyz.xenondevs.nova.world.item.ItemAction
+import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.novaItem
 
 /**
  * Implements vanilla-accurate two-block-tall plant/flower behavior (`DoublePlantBlock`):
@@ -102,12 +104,11 @@ open class DoublePlant(
     }
 
     override fun handleBreak(block: Block, state: NovaBlockState, ctx: Context<BlockBreak>) {
-        if (state[DOUBLE_BLOCK_HALF] == Bisected.Half.TOP) {
-            val below = block.getRelative(BlockFace.DOWN)
-            val belowData = below.blockData as? NovaBlockState
-            if (belowData != null && belowData.blockType == state.blockType && belowData[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM) {
-                block.world.serverLevel.setBlock(below.nmsPos, Blocks.AIR.defaultBlockState(), 35)
-            }
+        val half = state[DOUBLE_BLOCK_HALF] ?: return
+        val partner = block.getRelative(if (half == Bisected.Half.TOP) BlockFace.DOWN else BlockFace.UP)
+        val partnerData = partner.blockData as? NovaBlockState
+        if (partnerData != null && partnerData.blockType == state.blockType && partnerData[DOUBLE_BLOCK_HALF] != half) {
+            block.world.serverLevel.setBlock(partner.nmsPos, Blocks.AIR.defaultBlockState(), 35)
         }
     }
 
@@ -126,7 +127,9 @@ open class DoublePlant(
         if (!bonemealClone)
             return InteractionResult.Pass
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
+        val isBonemeal = heldItem.type.asItemType() == ItemType.BONE_MEAL ||
+            heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == false
+        if (!isBonemeal)
             return InteractionResult.Pass
         val drop = state.blockType.itemTypeOrNull?.createItemStack() ?: return InteractionResult.Pass
         val loc = block.location.add(0.5, 0.5, 0.5)

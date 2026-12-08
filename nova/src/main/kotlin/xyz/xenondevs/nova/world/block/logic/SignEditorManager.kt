@@ -45,9 +45,8 @@ import xyz.xenondevs.nova.util.registerEvents
 import xyz.xenondevs.nova.util.runTask
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.util.serverPlayer
+import xyz.xenondevs.nova.world.block.behavior.Sign
 import xyz.xenondevs.nova.world.block.novaTileEntity
-import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.ATTACH_FACE
-import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.FACING_HORIZONTAL
 import xyz.xenondevs.nova.world.block.tileentity.SignTileEntity
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -85,12 +84,20 @@ internal object SignEditorManager : PacketListener, Listener {
         if (player.world != block.world)
             return
         
+        val pos = block.nmsPos
+        val worldName = block.world.name
+        // Enforce vanilla single-editor lock: another player cannot open the editor for the same sign simultaneously
+        val lockedByOther = sessions.any { [uid, session] ->
+            uid != player.uniqueId && session.worldName == worldName && session.pos == pos
+        }
+        if (lockedByOther)
+            return
+        
         // Close any previous pending session for this player and restore its block
         sessions.remove(player.uniqueId)?.let { prev ->
             restoreClientBlock(player, prev.worldName, prev.pos)
         }
         
-        val pos = block.nmsPos
         val tempState = createTempVanillaSignState(tileEntity)
         val serverLevel = block.world.serverLevel
         val tempBe: SignBlockEntity = if (tileEntity.isHangingSign) {
@@ -193,22 +200,16 @@ internal object SignEditorManager : PacketListener, Listener {
     }
     
     private fun createTempVanillaSignState(tileEntity: SignTileEntity): BlockState {
-        val attachFace = tileEntity.blockState[ATTACH_FACE]
-            ?: if (tileEntity.isHangingSign) FaceAttachable.AttachedFace.CEILING else FaceAttachable.AttachedFace.FLOOR
-        val facing = tileEntity.blockState[FACING_HORIZONTAL] ?: BlockFace.NORTH
-        val nmsDir = when (facing) {
+        val attachFace = tileEntity.currentAttachFace()
+        val facing = tileEntity.currentFacing()
+        val cardinal = Sign.toCardinalFace(facing)
+        val nmsDir = when (cardinal) {
             BlockFace.EAST -> Direction.EAST
             BlockFace.SOUTH -> Direction.SOUTH
             BlockFace.WEST -> Direction.WEST
             else -> Direction.NORTH
         }
-        val rot16 = when (facing) {
-            BlockFace.SOUTH -> 0
-            BlockFace.WEST -> 4
-            BlockFace.NORTH -> 8
-            BlockFace.EAST -> 12
-            else -> 0
-        }
+        val rot16 = Sign.faceToRotation16(facing)
         return if (tileEntity.isHangingSign) {
             if (attachFace == FaceAttachable.AttachedFace.WALL) {
                 Blocks.OAK_WALL_HANGING_SIGN.defaultBlockState().setValue(WallHangingSignBlock.FACING, nmsDir)

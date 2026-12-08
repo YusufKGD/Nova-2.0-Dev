@@ -276,7 +276,16 @@ class Spyglass(
 
     private fun playSound(entity: LivingEntity, soundKey: Key?) {
         val sound = soundKey?.toNmsSoundHolder()?.value() ?: return
-        entity.nmsEntity.playSound(sound, 1.0f, 1.0f)
+        val nmsEntity = entity.nmsEntity
+        // Only exclude acting player when client predicts the vanilla spyglass sound locally
+        val excludeActor = usesVanillaClientItem &&
+            (soundKey == SoundEventKeys.ITEM_SPYGLASS_USE.key() || soundKey == SoundEventKeys.ITEM_SPYGLASS_STOP_USING.key()) &&
+            nmsEntity is net.minecraft.world.entity.player.Player
+        nmsEntity.level().playSound(
+            if (excludeActor) nmsEntity else null,
+            nmsEntity.x, nmsEntity.y, nmsEntity.z,
+            sound, nmsEntity.soundSource, 1.0f, 1.0f
+        )
     }
 
     override fun toString(itemStack: ItemStack): String =
@@ -410,8 +419,9 @@ internal object SpyglassSessionManager : Listener {
                 set(DataComponents.ITEM_MODEL, Identifier.withDefaultNamespace("air"))
             }
         } else {
-            val clientHead = PacketItems.getClientSideStack(player, realHead, storeServerSideTag = false)
-            val existing = clientHead.get(DataComponents.EQUIPPABLE)
+            // Leave raw server stack; PacketItems.handleSetSlotPacket will convert it once without double-processing
+            val copyHead = realHead.copy()
+            val existing = copyHead.get(DataComponents.EQUIPPABLE)
             val updated = if (existing != null) {
                 Equippable(
                     NmsEquipmentSlot.HEAD,
@@ -431,8 +441,8 @@ internal object SpyglassSessionManager : Listener {
                     .setCameraOverlay(overlayId)
                     .build()
             }
-            clientHead.set(DataComponents.EQUIPPABLE, updated)
-            clientHead
+            copyHead.set(DataComponents.EQUIPPABLE, updated)
+            copyHead
         }
 
         serverPlayer.connection.send(

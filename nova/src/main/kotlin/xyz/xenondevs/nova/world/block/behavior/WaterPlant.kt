@@ -41,6 +41,8 @@ import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.PathComputationType
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.DOUBLE_BLOCK_HALF
 import xyz.xenondevs.nova.world.item.ItemAction
+import xyz.xenondevs.nova.world.item.behavior.Fertilizing
+import xyz.xenondevs.nova.world.item.novaItem
 
 /**
  * Implements vanilla-accurate short underwater plant behavior (`SeagrassBlock`):
@@ -94,7 +96,7 @@ open class WaterPlant(
         val direction = BlockFaceUtils.determineBlockFaceBetween(block, neighbor)
         if (direction == BlockFace.DOWN && !isValidFloor(neighbor)) {
             BlockUtils.playBreakEffects(state, block, null)
-            return BlockType.WATER.createBlockData()
+            return BlockType.AIR.createBlockData()
         }
         return state
     }
@@ -102,7 +104,9 @@ open class WaterPlant(
     override fun useItemOn(block: Block, state: NovaBlockState, ctx: Context<BlockInteract>): InteractionResult {
         val tallEntry = bonemealGrowInto ?: return InteractionResult.Pass
         val heldItem = ctx[BlockInteract.HELD_ITEM_STACK]
-        if (heldItem.type.asItemType() != ItemType.BONE_MEAL)
+        val isBonemeal = heldItem.type.asItemType() == ItemType.BONE_MEAL ||
+            heldItem.novaItem?.getBehaviorOrNull(Fertilizing::class.java)?.overrideVanilla == false
+        if (!isBonemeal)
             return InteractionResult.Pass
 
         val above = block.getRelative(BlockFace.UP)

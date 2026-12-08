@@ -7,6 +7,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties
 import net.minecraft.world.level.block.state.properties.DoorHingeSide
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import net.minecraft.world.level.block.state.properties.Half
+import net.minecraft.world.level.block.state.properties.SideChainPart
 import net.minecraft.world.level.block.state.properties.SlabType
 import net.minecraft.world.level.block.state.properties.StairsShape
 import net.minecraft.world.level.block.state.properties.WallSide
@@ -50,6 +51,23 @@ object DefaultBlockStateProperties {
      * A property for the open/closed state of a block (such as doors, trapdoors, and fence gates).
      */
     val OPEN: BooleanProperty = BooleanProperty(BlockStateProperties.OPEN, false)
+    
+    /**
+     * A boolean property indicating whether a ceiling hanging sign uses V-shaped chains (`attached=true`)
+     * or parallel chains (`attached=false`).
+     */
+    val ATTACHED: BooleanProperty = BooleanProperty(BlockStateProperties.ATTACHED, false)
+    
+    /**
+     * A property representing the horizontal chain connection of a shelf (`unconnected`, `right`, `center`, `left`).
+     */
+    val SIDE_CHAIN_PART: BlockStateProperty<SideChainPart> =
+        MappedProperty(
+            BlockStateProperties.SIDE_CHAIN_PART,
+            SideChainPart.UNCONNECTED,
+            { it },
+            { it }
+        ) { SideChainPart.UNCONNECTED }
     
     /**
      * A property indicating whether a fence gate is lowered to connect with an adjacent wall.

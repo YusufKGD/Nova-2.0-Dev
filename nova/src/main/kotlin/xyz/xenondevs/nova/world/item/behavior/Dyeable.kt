@@ -15,6 +15,7 @@ import xyz.xenondevs.nova.util.nmsEntity
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.world.InteractionResult
+import xyz.xenondevs.nova.world.item.ItemAction
 
 // fixme: dye recipes (no longer automatic since 26.1)
 /**
@@ -27,7 +28,7 @@ object Dyeable : ItemBehavior {
         val blockType = ctx[BlockInteract.BLOCK_TYPE]
         val entity = ctx[BlockInteract.SOURCE_ENTITY] ?: return InteractionResult.Pass
         if (
-            blockType == BlockType.CAULDRON
+            blockType == BlockType.WATER_CAULDRON
             && itemStack.hasData(DataComponentTypes.DYED_COLOR)
             && LayeredCauldronBlock.lowerFillLevel(
                 clickedBlock.nmsBlockState,
@@ -37,9 +38,9 @@ object Dyeable : ItemBehavior {
                 CauldronLevelChangeEvent.ChangeReason.ARMOR_WASH
             )
         ) {
-            itemStack.unsetData(DataComponentTypes.DYED_COLOR)
+            val cleaned = itemStack.clone().apply { unsetData(DataComponentTypes.DYED_COLOR) }
             (entity as? Player)?.incrementStatistic(Statistic.ARMOR_CLEANED)
-            return InteractionResult.Success()
+            return InteractionResult.Success(swing = true, action = ItemAction.ConvertStack(cleaned))
         }
         
         return InteractionResult.Pass
