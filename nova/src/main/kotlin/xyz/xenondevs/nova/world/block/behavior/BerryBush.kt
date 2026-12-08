@@ -18,6 +18,8 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.util.Vector
 import xyz.xenondevs.nova.util.nmsBlockState
 import xyz.xenondevs.nova.util.nmsEntity
+import xyz.xenondevs.nova.util.nmsPos
+import xyz.xenondevs.nova.util.serverLevel
 import kotlin.math.abs
 import xyz.xenondevs.nova.context.Context
 import xyz.xenondevs.nova.context.intention.BlockInteract
@@ -75,11 +77,21 @@ open class BerryBush(
         }
         val age = state[ageProperty] ?: 0
         if (damageAmount > 0.0 && age >= damageMinAge) {
-            // Match vanilla SweetBerryBushBlock: only damage when entity moved horizontally >= 0.003 blocks
-            val dx = abs(nmsEntity.x - nmsEntity.xOld)
-            val dz = abs(nmsEntity.z - nmsEntity.zOld)
-            if (dx >= 0.003 || dz >= 0.003) {
-                entity.damage(damageAmount)
+            // Match vanilla SweetBerryBushBlock.entityInside: use getKnownMovement() for client-authoritative
+            // entities (players) and oldPosition - position for server-controlled mobs, dealing sweetBerryBush damage
+            val movement = if (nmsEntity.isClientAuthoritative) {
+                nmsEntity.knownMovement
+            } else {
+                nmsEntity.oldPosition().subtract(nmsEntity.position())
+            }
+            if (movement.horizontalDistanceSqr() > 0.0) {
+                val dx = abs(movement.x)
+                val dz = abs(movement.z)
+                if (dx >= 0.003 || dz >= 0.003) {
+                    val serverLevel = block.world.serverLevel
+                    val source = serverLevel.damageSources().sweetBerryBush().eventBlockDamager(serverLevel, block.nmsPos)
+                    nmsEntity.hurtServer(serverLevel, source, damageAmount.toFloat())
+                }
             }
         }
     }

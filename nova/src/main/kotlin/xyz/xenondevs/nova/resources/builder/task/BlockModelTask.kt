@@ -7,6 +7,8 @@ import org.bukkit.block.BlockType
 import org.bukkit.block.data.BlockData
 import org.joml.Matrix4d
 import org.joml.Matrix4f
+import org.joml.Vector3d
+import org.joml.Vector4d
 import xyz.xenondevs.commons.collections.flatMap
 import xyz.xenondevs.commons.provider.Provider
 import xyz.xenondevs.commons.provider.provider
@@ -558,7 +560,8 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
         val builtEntries = modelBuilder.buildDisplayEntity(modelContent).filterNot { [model, _] ->
             model.parent == null && model.elements.isNullOrEmpty()
         }
-        val models = builtEntries.map { [model, transform] ->
+        val models = builtEntries.map { [rawModel, transform] ->
+            val model = normalizeModelForItemDisplay(rawModel)
             val modelId = modelContent.getOrPutGenerated(model)
             modelContent.rememberUsage(modelId)
 
@@ -626,6 +629,64 @@ class BlockModelTask(private val builder: ResourcePackBuilder) : PackTask {
     }
 
     internal companion object {
+
+        private val VANILLA_CROSS_MODEL = ResourcePath(ResourceType.Model, "minecraft", "block/cross")
+        private val VANILLA_TINTED_CROSS_MODEL = ResourcePath(ResourceType.Model, "minecraft", "block/tinted_cross")
+
+        /**
+         * Normalizes `minecraft:block/cross` and `minecraft:block/tinted_cross` models for `ItemDisplay` rendering.
+         *
+         * Vanilla cross models put one plane on `north/south` and the perpendicular plane on `west/east`
+         * relying on `shade_direction_override: "up"` (which only applies in chunk block meshing, not in
+         * `ItemFeatureRenderer` entity diffuse shading). In the entity shader, `west/east` normals receive
+         * ~50% brightness while `north/south` receive ~74%, causing one half of every entity-backed cross
+         * plant to appear darkly shadowed. Rotating both planes by `±44.9°` around Y using `north/south`
+         * faces gives identical, even diffuse lighting across both planes.
+         */
+        internal fun normalizeModelForItemDisplay(model: Model): Model {
+            if (model.elements != null)
+                return model
+            val tintIndex = when (model.parent) {
+                VANILLA_CROSS_MODEL -> -1
+                VANILLA_TINTED_CROSS_MODEL -> 0
+                else -> return model
+            }
+
+            val textures = if ("particle" in model.textures) {
+                model.textures
+            } else {
+                model.textures + ("particle" to Model.Texture("#cross"))
+            }
+            val fullUv = Vector4d(0.0, 0.0, 16.0, 16.0)
+            val crossFaces = mapOf(
+                Model.Direction.NORTH to Model.Element.Face(uv = fullUv, texture = "#cross", tintIndex = tintIndex),
+                Model.Direction.SOUTH to Model.Element.Face(uv = fullUv, texture = "#cross", tintIndex = tintIndex)
+            )
+            val from = Vector3d(0.8, 0.0, 8.0)
+            val to = Vector3d(15.2, 16.0, 8.0)
+            val origin = Vector3d(8.0, 8.0, 8.0)
+            return model.copy(
+                parent = null,
+                textures = textures,
+                ambientOcclusion = false,
+                elements = listOf(
+                    Model.Element(
+                        from = from,
+                        to = to,
+                        rotation = Model.Element.Rotation(y = 44.9, origin = origin, rescale = true),
+                        faces = crossFaces,
+                        shadeDirectionOverride = Model.Direction.UP
+                    ),
+                    Model.Element(
+                        from = from,
+                        to = to,
+                        rotation = Model.Element.Rotation(y = -44.9, origin = origin, rescale = true),
+                        faces = crossFaces,
+                        shadeDirectionOverride = Model.Direction.UP
+                    )
+                )
+            )
+        }
 
         val requests: Map<RegistryEntry.Paper<BlockType>, Triple<BlockModelLayout, ProtoBlockState, List<ProtoBlockState>>>
             field = HashMap()

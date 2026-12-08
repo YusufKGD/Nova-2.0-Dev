@@ -93,12 +93,18 @@ object SharedPlantColliders {
         }
 
     /**
+     * `dead_tube_coral[waterlogged=waterlogged]` — shared waterloggable tall non-solid collider (`12x15x12`,
+     * never spawns naturally in vanilla worlds).
+     */
+    fun deadCoral(waterlogged: Boolean): BlockData =
+        BlockTypeEntries.DEAD_TUBE_CORAL.get().createBlockData().apply {
+            (this as Waterlogged).isWaterlogged = waterlogged
+        }
+
+    /**
      * `dead_tube_coral[waterlogged=true]` — shared collider for simple underwater plants (never spawns naturally in oceans).
      */
-    fun deadCoralWaterlogged(): BlockData =
-        BlockTypeEntries.DEAD_TUBE_CORAL.get().createBlockData().apply {
-            (this as Waterlogged).isWaterlogged = true
-        }
+    fun deadCoralWaterlogged(): BlockData = deadCoral(true)
 
 }
 

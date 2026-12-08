@@ -165,7 +165,8 @@ class VanillaBlockModelOverrideTask(private val builder: ResourcePackBuilder) : 
             else modelBuilder
             displayBuilder.buildDisplayEntity(modelContent)
         } else []
-        val models = builtEntries.map { [model, transform] ->
+        val models = builtEntries.map { [rawModel, transform] ->
+            val model = BlockModelTask.normalizeModelForItemDisplay(rawModel)
             val modelId = modelContent.getOrPutGenerated(model)
             modelContent.rememberUsage(modelId)
             val itemId = itemModelContent.getOrPutGenerated(ItemModelDefinition(ItemModel.Default(modelId)))

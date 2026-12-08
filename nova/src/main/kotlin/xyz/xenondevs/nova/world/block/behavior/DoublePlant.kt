@@ -10,6 +10,7 @@ import net.minecraft.tags.TagKey
 import net.minecraft.world.level.block.Block as NmsBlock
 import net.minecraft.world.level.block.Blocks
 import org.bukkit.Axis
+import org.bukkit.Fluid
 import org.bukkit.GameEvent
 import org.bukkit.Particle
 import org.bukkit.SoundCategory
@@ -27,6 +28,7 @@ import xyz.xenondevs.nova.context.intention.BlockInteract
 import xyz.xenondevs.nova.context.intention.BlockPlace
 import xyz.xenondevs.nova.registry.RegistryEntry
 import xyz.xenondevs.nova.registry.entries.BlockTypeEntries
+import xyz.xenondevs.nova.resources.builder.layout.block.BackingStateCategory
 import xyz.xenondevs.nova.resources.builder.layout.block.BlockSelectorScope
 import xyz.xenondevs.nova.resources.builder.layout.block.SharedPlantColliders
 import xyz.xenondevs.nova.util.BlockFaceUtils
@@ -35,11 +37,13 @@ import xyz.xenondevs.nova.util.axis
 import xyz.xenondevs.nova.util.nmsPos
 import xyz.xenondevs.nova.util.serverLevel
 import xyz.xenondevs.nova.world.InteractionResult
+import xyz.xenondevs.nova.world.block.FluidFlowMode
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.blockType
 import xyz.xenondevs.nova.world.block.itemTypeOrNull
 import xyz.xenondevs.nova.world.block.state.property.BlockStateProperty
 import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.DOUBLE_BLOCK_HALF
+import xyz.xenondevs.nova.world.block.state.property.DefaultBlockStateProperties.WATERLOGGED
 import xyz.xenondevs.nova.world.item.ItemAction
 import xyz.xenondevs.nova.world.item.behavior.Fertilizing
 import xyz.xenondevs.nova.world.item.novaItem
@@ -57,7 +61,8 @@ open class DoublePlant(
     allowedSoilTags: Set<TagKey<NmsBlock>> = setOf(BlockTags.SUPPORTS_VEGETATION),
     allowedSoilBlocks: Set<RegistryEntry.Paper<BlockType>> = setOf(BlockTypeEntries.FARMLAND),
     requireFarmland: Boolean = false,
-    private val bonemealClone: Boolean = false
+    private val bonemealClone: Boolean = false,
+    private val waterloggable: Boolean = false
 ) : Bush(
     allowedSoilTags = allowedSoilTags,
     allowedSoilBlocks = allowedSoilBlocks,
@@ -65,13 +70,27 @@ open class DoublePlant(
 ) {
 
     override val stateProperties: Set<BlockStateProperty<*>>
-        get() = setOf(DOUBLE_BLOCK_HALF)
+        get() = if (waterloggable) setOf(DOUBLE_BLOCK_HALF, WATERLOGGED) else setOf(DOUBLE_BLOCK_HALF)
+
+    override val defaultFluidFlowMode: BlockSelectorScope.() -> FluidFlowMode
+        get() = {
+            if (waterloggable && getPropertyValueOrNull(DOUBLE_BLOCK_HALF) != Bisected.Half.TOP) {
+                FluidFlowMode.WATERLOG_OUT
+            } else {
+                FluidFlowMode.BREAK
+            }
+        }
+
+    override fun canPlaceLiquid(block: Block, state: NovaBlockState): Boolean =
+        waterloggable && state[DOUBLE_BLOCK_HALF] == Bisected.Half.BOTTOM
 
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
         if (block.y >= block.world.maxHeight - 1)
             return false
+        if (waterloggable && block.isLiquid && !WaterPlant.isFullWaterSource(block))
+            return false
         val above = block.getRelative(BlockFace.UP)
-        if (!above.isEmpty && !above.blockData.isReplaceable)
+        if ((!above.isEmpty && !above.blockData.isReplaceable) || (waterloggable && above.isLiquid))
             return false
         return super.canPlace(block, data, ctx)
     }
@@ -91,6 +110,9 @@ open class DoublePlant(
     ): NovaBlockState {
         return state.clone().apply {
             this[DOUBLE_BLOCK_HALF] = Bisected.Half.BOTTOM
+            if (waterloggable) {
+                this[WATERLOGGED] = WaterPlant.isFullWaterSource(block)
+            }
         }
     }
 
@@ -99,6 +121,9 @@ open class DoublePlant(
             return
         val upper = state.clone().apply {
             this[DOUBLE_BLOCK_HALF] = Bisected.Half.TOP
+            if (waterloggable) {
+                this[WATERLOGGED] = false
+            }
         }
         block.getRelative(BlockFace.UP).setBlockData(upper, true)
     }
@@ -108,7 +133,12 @@ open class DoublePlant(
         val partner = block.getRelative(if (half == Bisected.Half.TOP) BlockFace.DOWN else BlockFace.UP)
         val partnerData = partner.blockData as? NovaBlockState
         if (partnerData != null && partnerData.blockType == state.blockType && partnerData[DOUBLE_BLOCK_HALF] != half) {
-            block.world.serverLevel.setBlock(partner.nmsPos, Blocks.AIR.defaultBlockState(), 35)
+            val replacement = if (waterloggable && partnerData[WATERLOGGED] == true) {
+                Blocks.WATER.defaultBlockState()
+            } else {
+                Blocks.AIR.defaultBlockState()
+            }
+            block.world.serverLevel.setBlock(partner.nmsPos, replacement, 35)
         }
     }
 
@@ -160,7 +190,11 @@ open class DoublePlant(
                     block.world.serverLevel.setBlock(block.nmsPos, Blocks.AIR.defaultBlockState(), 35)
                     return state
                 }
-                return BlockType.AIR.createBlockData()
+                return if (waterloggable && state[WATERLOGGED] == true) {
+                    BlockType.WATER.createBlockData()
+                } else {
+                    BlockType.AIR.createBlockData()
+                }
             }
         }
         if (half == Bisected.Half.BOTTOM && direction == BlockFace.DOWN && !isValidSoilData(neighborState)) {
@@ -170,7 +204,11 @@ open class DoublePlant(
                 block.world.serverLevel.setBlock(above.nmsPos, Blocks.AIR.defaultBlockState(), 35)
             }
             BlockUtils.playBreakEffects(state, block, null)
-            return BlockType.AIR.createBlockData()
+            return if (waterloggable && state[WATERLOGGED] == true) {
+                BlockType.WATER.createBlockData()
+            } else {
+                BlockType.AIR.createBlockData()
+            }
         }
         return state
     }
@@ -178,11 +216,35 @@ open class DoublePlant(
     companion object : DoublePlant() {
 
         /**
-         * Creates a bootstrap-safe non-solid `stateSelector` for `NovaBlockBuilder.entityBacked`
-         * using the shared grown `torchflower_crop[age=1]` collider (`6x10x6`, centered, zero XZ jitter).
+         * Creates a bootstrap-safe non-solid tall-plant `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using the shared `pitcher_crop[half=upper, age=4]` collider (`10x15x10`, centered, zero XZ jitter).
+         *
+         * Prefer `stateBacked(BackingStateCategory.SUGAR_CANE)` first for zero-entity `12x16x12` tall plants.
          */
         fun collider(): BlockSelectorScope.() -> BlockData = {
-            SharedPlantColliders.torchflowerCropGrown()
+            SharedPlantColliders.pitcherCropTop()
+        }
+
+        /**
+         * Creates a bootstrap-safe waterloggable tall-plant `stateSelector` for `NovaBlockBuilder.entityBacked`
+         * using `dead_tube_coral[waterlogged=false|true]` (`12x15x12` hitbox, zero natural worldgen).
+         */
+        fun waterloggableCollider(): BlockSelectorScope.() -> BlockData = {
+            SharedPlantColliders.deadCoral(getPropertyValueOrNull(WATERLOGGED) == true)
+        }
+
+        /**
+         * Creates a per-state `categorySelector` for waterloggable 2-block shoreline plants (like Cattails):
+         * routes `WATERLOGGED = true` states to real [BackingStateCategory.KELP] states (zero air pockets,
+         * fallback `dead_tube_coral[waterlogged=true]`) and dry states to real [BackingStateCategory.SUGAR_CANE]
+         * states (`12x16x12` tall hitbox, fallback `pitcher_crop[half=upper, age=4]`).
+         */
+        fun waterloggableBackingCategories(): BlockSelectorScope.() -> List<BackingStateCategory> = {
+            if (getPropertyValueOrNull(WATERLOGGED) == true) {
+                listOf(BackingStateCategory.KELP)
+            } else {
+                listOf(BackingStateCategory.SUGAR_CANE)
+            }
         }
 
         /**

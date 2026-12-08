@@ -1,5 +1,6 @@
 package xyz.xenondevs.nova.world.block.logic.sound
 
+import net.minecraft.core.BlockPos
 import net.minecraft.core.Holder
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.resources.Identifier
@@ -9,6 +10,7 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.FenceGateBlock
@@ -30,6 +32,7 @@ import xyz.xenondevs.nova.util.registerEvents
 import xyz.xenondevs.nova.util.take
 import xyz.xenondevs.nova.world.block.NovaBlockState
 import xyz.xenondevs.nova.world.block.logic.PacketBlocks
+import xyz.xenondevs.nova.world.block.sound.SoundGroup
 import xyz.xenondevs.nova.world.format.WorldDataManager
 import kotlin.random.Random
 
@@ -101,6 +104,38 @@ internal object SoundEngine : Listener, PacketListener {
             newSound,
             entity.soundSource,
             volume, pitch
+        )
+    }
+
+    /**
+     * Broadcasts the true break sound for a `levelEvent(2001)` (`PARTICLES_DESTROY_BLOCK`) packet
+     * whenever the clientside block's break sound has been silenced by [ResourceLookups.soundOverrides].
+     *
+     * Resolves the sound group directly from [blockStateId] (the broken state carried in the event
+     * payload) rather than reading the world at [pos], because vanilla blocks such as `DoublePlantBlock`
+     * (in Creative mode `preventDropFromBottomPart`) replace the block with `AIR` (whose default
+     * `SoundType` is `STONE`) *before* emitting `levelEvent(2001)`.
+     */
+    @JvmStatic
+    fun broadcastBreakSoundIfOverridden(level: Level, pos: BlockPos, blockStateId: Int) {
+        val serverBlockState = Block.BLOCK_STATE_REGISTRY.byId(blockStateId) ?: return
+        if (serverBlockState.isAir)
+            return
+        val soundGroup = SoundGroup.from(serverBlockState.soundType)
+        val clientBlockState = PacketBlocks.getClientSideState(serverBlockState)
+        val oldSound = clientBlockState.soundType.breakSound.location.toString()
+        val volume = soundGroup.breakVolume
+        broadcastIfOverridden(
+            level,
+            pos.x + 0.5,
+            pos.y + 0.5,
+            pos.z + 0.5,
+            if (volume > 1f) 16.0 * volume else 16.0,
+            oldSound,
+            soundGroup.breakSound,
+            volume,
+            soundGroup.breakPitch,
+            SoundSource.BLOCKS
         )
     }
 

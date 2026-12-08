@@ -189,12 +189,17 @@ class Boat(
         if (!logic.canPlace(player, itemStack.clone(), spawnLoc))
             return InteractionResult.Fail
         
-        val entity = player.world.spawnEntity(spawnLoc, resolvedEntityType) as? BukkitBoat
-            ?: return InteractionResult.Fail
-        
         val itemKey = itemStack.novaItem?.key?.asString()
-        if (itemKey != null) {
-            entity.persistentDataContainer.set(CUSTOM_BOAT_ITEM_KEY, PersistentDataType.STRING, itemKey)
+        val entity = player.world.spawn(spawnLoc, resolvedEntityType.entityClass!!) { spawned ->
+            if (itemKey != null) {
+                spawned.persistentDataContainer.set(CUSTOM_BOAT_ITEM_KEY, PersistentDataType.STRING, itemKey)
+            }
+        } as? BukkitBoat ?: return InteractionResult.Fail
+        
+        val nmsBoat = (entity as org.bukkit.craftbukkit.entity.CraftEntity).handle
+        if (!nmsBoat.level().noCollision(nmsBoat, nmsBoat.boundingBox)) {
+            entity.remove()
+            return InteractionResult.Fail
         }
         if (texture != null) {
             BoatDisplayManager.trackBoat(entity)

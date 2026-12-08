@@ -19,6 +19,7 @@ import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.MultipleFacing
 import org.bukkit.block.data.Waterlogged
 import org.bukkit.craftbukkit.block.CraftBlock
+import org.bukkit.entity.LivingEntity
 import org.bukkit.event.block.BlockSpreadEvent
 import org.bukkit.inventory.ItemType
 import org.bukkit.util.Vector
@@ -102,15 +103,35 @@ open class Multiface(
         val expectedItem = state.blockType.itemTypeOrNull ?: return false
         if (heldItem.isEmpty || heldItem.itemType != expectedItem)
             return false
-        val clickedFace = ctx[BlockInteract.CLICKED_BLOCK_FACE] ?: return false
-        val attachFace = clickedFace.oppositeFace
-        val prop = propertyForFace(attachFace) ?: return false
-        if (attachFace !in supportedFaces)
-            return false
-        return state[prop] != true && isFaceSturdyForAttachment(block, attachFace)
+
+        val clickedBlock = ctx[BlockInteract.BLOCK]
+        val clickedFace = ctx[BlockInteract.CLICKED_BLOCK_FACE]
+        if (clickedBlock != block && clickedFace != null) {
+            // Player clicked an adjacent block face aiming into this multiface block: allow adding that face
+            val attachFace = clickedFace.oppositeFace
+            val prop = propertyForFace(attachFace) ?: return false
+            if (attachFace !in supportedFaces)
+                return false
+            return state[prop] != true && isFaceSturdyForAttachment(block, attachFace)
+        }
+
+        // Player clicked directly on this multiface block (matching vanilla MultifaceBlock.canBeReplaced):
+        // allow replacing in-place whenever any supported face is still vacant and has a sturdy neighbor.
+        return supportedFaces.any { face ->
+            val prop = propertyForFace(face)
+            prop != null && state[prop] != true && isFaceSturdyForAttachment(block, face)
+        }
     }
 
     override suspend fun canPlace(block: Block, data: NovaBlockState, ctx: Context<BlockPlace>): Boolean {
+        val existing = block.blockData as? NovaBlockState
+        if (existing != null && existing.blockType == data.blockType) {
+            // Must actually add at least one new sturdy face when merging into an existing multiface block
+            return supportedFaces.any { face ->
+                val prop = propertyForFace(face)
+                prop != null && existing[prop] != true && data[prop] == true && isFaceSturdyForAttachment(block, face)
+            }
+        }
         return supportedFaces.any { face ->
             val prop = propertyForFace(face)
             prop != null && data[prop] == true && isFaceSturdyForAttachment(block, face)
@@ -123,7 +144,8 @@ open class Multiface(
         ctx: ContextParamResolver<BlockPlace>
     ): NovaBlockState {
         val existing = block.blockData as? NovaBlockState
-        val base = if (existing != null && existing.blockType == state.blockType) {
+        val isMerging = existing != null && existing.blockType == state.blockType
+        val base = if (isMerging) {
             existing.clone()
         } else {
             state.clone().apply {
@@ -136,13 +158,27 @@ open class Multiface(
             }
         }
 
+        val replacingClicked = ctx.resolve(BlockPlace.REPLACING_CLICKED_BLOCK) == true
         val clickedFace = ctx.resolve(BlockPlace.CLICKED_BLOCK_FACE)?.oppositeFace
-        if (clickedFace != null && clickedFace in supportedFaces && isFaceSturdyForAttachment(block, clickedFace)) {
-            propertyForFace(clickedFace)?.let { base[it] = true }
-            return base
+        if (!replacingClicked && clickedFace != null && clickedFace in supportedFaces) {
+            val prop = propertyForFace(clickedFace)
+            if (prop != null && base[prop] != true && isFaceSturdyForAttachment(block, clickedFace)) {
+                base[prop] = true
+                return base
+            }
         }
 
-        for (face in supportedFaces) {
+        // Match vanilla MultifaceBlock.getStateForPlacement: check candidate faces in nearest-looking order
+        val lookDir = (ctx.resolve(BlockPlace.SOURCE_ENTITY) as? LivingEntity)?.eyeLocation?.direction
+        val orderedFaces = if (lookDir != null) {
+            supportedFaces.sortedByDescending { face ->
+                lookDir.x * face.modX + lookDir.y * face.modY + lookDir.z * face.modZ
+            }
+        } else {
+            supportedFaces
+        }
+
+        for (face in orderedFaces) {
             val prop = propertyForFace(face) ?: continue
             if (base[prop] != true && isFaceSturdyForAttachment(block, face)) {
                 base[prop] = true
@@ -275,23 +311,12 @@ open class Multiface(
         }
 
         /**
-         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` stealing
-         * `minecraft:glow_lichen`'s illegal all-faces-false states (`north=false, south=false,
-         * east=false, west=false, up=false, down=false`, `waterlogged=false|true`), which never
-         * occur naturally in vanilla worldgen or survival.
+         * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping all
+         * active faces and `waterlogged` onto `minecraft:resin_clump` (a non-luminous 6-face
+         * `MultifaceBlock` whose per-face 1px hitboxes let players click through an occupied block
+         * space to attach additional faces on adjacent walls, matching vanilla `glow_lichen`).
          */
-        fun collider(): BlockSelectorScope.() -> BlockData = {
-            val data = BlockTypeEntries.GLOW_LICHEN.get().createBlockData()
-            if (data is MultipleFacing) {
-                for (face in data.allowedFaces) {
-                    data.setFace(face, false)
-                }
-            }
-            if (data is Waterlogged) {
-                data.isWaterlogged = getPropertyValueOrNull(WATERLOGGED) == true
-            }
-            data
-        }
+        fun collider(): BlockSelectorScope.() -> BlockData = collider(BlockTypeEntries.RESIN_CLUMP)
 
         /**
          * Creates a bootstrap-safe `stateSelector` for `NovaBlockBuilder.entityBacked` mapping all

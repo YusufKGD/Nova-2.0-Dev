@@ -7,9 +7,9 @@ package xyz.xenondevs.nova.world.entity.boat
 import kotlinx.serialization.Serializable
 import net.kyori.adventure.key.Key
 import org.joml.Matrix4d
-import org.joml.Matrix4f
 import org.joml.Quaternionf
 import org.joml.Vector3d
+import org.joml.Vector3f
 import org.joml.Vector4d
 import xyz.xenondevs.nova.resources.builder.model.Model
 import xyz.xenondevs.nova.serialization.kotlinx.KeySerializer
@@ -35,11 +35,26 @@ enum class BoatModelKind(
     
     val vanillaLookupKey: String get() = "vanilla:${name.lowercase()}"
     
+    /**
+     * Exact vanilla passenger ride height matching `Boat.rideHeight` (`h / 3`) and `Raft.rideHeight` (`h * 8/9`).
+     */
+    fun rideHeight(entityHeight: Double): Double =
+        if (isRaft) entityHeight * 0.8888889 else entityHeight / 3.0
+    
     companion object {
         fun of(raft: Boolean, chest: Boolean): BoatModelKind =
             entries.first { it.isRaft == raft && it.hasChest == chest }
     }
 }
+
+/**
+ * Pure translation + unit quaternion rotation for an `ItemDisplay` boat piece (scale is always `(1,1,1)`
+ * and right rotation is always identity, completely avoiding SVD matrix decomposition artifacts).
+ */
+internal data class BoatPieceTransform(
+    val translation: Vector3f,
+    val leftRotation: Quaternionf
+)
 
 /**
  * Generated item model keys for a single boat visual skin (`body`, `left_paddle`, `right_paddle`).
@@ -78,6 +93,11 @@ internal object BoatGeometry {
     
     private const val PI = Math.PI.toFloat()
     private val SIN_TABLE = FloatArray(65536) { sin(it / 10430.378350470453).toFloat() }
+    // Exact proper rotation equivalent to AbstractBoatRenderer's scale(-1, -1, 1) * rotateY(+90°):
+    // scale(-1, -1, 1) has determinant +1 and equals rotateZ(PI).
+    private val MODEL_SPACE_ROT = Quaternionf().rotateZ(PI).rotateY(PI / 2f).normalize()
+    // Cancels ItemDisplayRenderer.submitInner's hardcoded poseStack.rotate(Axis.YP, PI).
+    private val ITEM_DISPLAY_CANCEL = Quaternionf().rotateY(-PI).normalize()
     
     private data class Cube(
         val u: Int, val v: Int,
@@ -204,32 +224,65 @@ internal object BoatGeometry {
         )
     }
     
-    fun bodyTransform(pose: BoatPose): Matrix4f =
-        baseTransform(pose).rotateY(-PI)
+    /**
+     * Computes the exact SVD-free `ItemDisplay` translation and unit `leftRotation` for the boat hull,
+     * assuming the `ItemDisplay` entity's own `yRot` is set to the boat's `yRot`.
+     */
+    fun bodyPieceTransform(pose: BoatPose, localOffset: Vector3f = Vector3f()): BoatPieceTransform {
+        val rot = hullRotation(pose).mul(ITEM_DISPLAY_CANCEL).normalize()
+        return BoatPieceTransform(
+            translation = Vector3f(localOffset.x, localOffset.y + 0.375f, localOffset.z),
+            leftRotation = rot
+        )
+    }
     
-    fun paddleTransform(kind: BoatModelKind, side: Int, rowingTime: Float, pose: BoatPose): Matrix4f {
+    /**
+     * Computes the exact SVD-free `ItemDisplay` translation and unit `leftRotation` for the left (`side = 0`)
+     * or right (`side = 1`) paddle, matching `AbstractBoatRenderer` + `AbstractBoatModel.animatePaddle`.
+     */
+    fun paddlePieceTransform(
+        kind: BoatModelKind,
+        side: Int,
+        rowingTime: Float,
+        pose: BoatPose,
+        localOffset: Vector3f = Vector3f()
+    ): BoatPieceTransform {
         val part = paddlePart(kind, side)
         val xRot = clampedLerp((sinMth(-rowingTime) + 1f) * 0.5f, -PI / 3f, -PI / 12f)
         var yRot = clampedLerp((sinMth(-rowingTime + 1f) + 1f) * 0.5f, -PI / 4f, PI / 4f)
         if (side == 1) yRot = PI - yRot
-        return baseTransform(pose)
-            .scale(-1f, -1f, 1f)
-            .rotateY(PI / 2f)
-            .translate(part.px / 16f, part.py / 16f, part.pz / 16f)
-            .rotate(Quaternionf().rotationZYX(part.zRot, yRot, xRot))
-            .rotateY(-PI)
+        
+        val qHull = hullRotation(pose)
+        val pivot = Vector3f(part.px / 16f, part.py / 16f, part.pz / 16f)
+        MODEL_SPACE_ROT.transform(pivot)
+        qHull.transform(pivot)
+        
+        val rot = Quaternionf(qHull)
+            .mul(MODEL_SPACE_ROT)
+            .mul(Quaternionf().rotationZYX(part.zRot, yRot, xRot))
+            .mul(ITEM_DISPLAY_CANCEL)
+            .normalize()
+        
+        return BoatPieceTransform(
+            translation = Vector3f(
+                localOffset.x + pivot.x,
+                localOffset.y + 0.375f + pivot.y,
+                localOffset.z + pivot.z
+            ),
+            leftRotation = rot
+        )
     }
     
-    private fun baseTransform(pose: BoatPose): Matrix4f {
-        val m = Matrix4f().translate(0f, 0.375f, 0f).rotateY(PI)
+    private fun hullRotation(pose: BoatPose): Quaternionf {
+        val q = Quaternionf().rotateY(PI)
         if (pose.hurtTime > 0f) {
             val angleDeg = sinMth(pose.hurtTime) * pose.hurtTime * pose.damage / 10f * pose.hurtDir
-            m.rotateX(Math.toRadians(angleDeg.toDouble()).toFloat())
+            q.rotateX(Math.toRadians(angleDeg.toDouble()).toFloat())
         }
         if (!pose.underWater && abs(pose.bubbleAngle) >= 1.0e-5f) {
-            m.rotate(Quaternionf().setAngleAxis(pose.bubbleAngle * (PI / 180f), 1f, 0f, 1f))
+            q.mul(Quaternionf().setAngleAxis(pose.bubbleAngle * (PI / 180f), 1f, 0f, 1f))
         }
-        return m
+        return q.normalize()
     }
     
     private fun paddlePart(kind: BoatModelKind, side: Int): Part =
