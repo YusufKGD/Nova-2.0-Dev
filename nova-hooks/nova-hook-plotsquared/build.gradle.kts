@@ -4,5 +4,5 @@ plugins {
 
 dependencies {
     compileOnly("com.intellectualsites.plotsquared:plotsquared-core:7.6.0")
-    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.6.0") { isTransitive = false }
+    compileOnly("com.intellectualsites.plotsquared:plotsquared-bukkit:7.7.0") { isTransitive = false }
 }
